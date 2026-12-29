@@ -2342,12 +2342,17 @@
               this.combo = Math.min(12, this.combo + 1);
               focusDelta = 0.08;
               popColor = "#ffe2a8";
+              this.noiseLevel = Math.max(0.08, this.noiseLevel - 0.12);
             } else if (bestDist <= 0.28) {
               label = "GOOD";
               points = 12 * this.combo;
               this.combo = Math.min(12, this.combo + 1);
               focusDelta = 0.04;
               popColor = "#f5b963";
+              this.noiseLevel = Math.min(1.0, this.noiseLevel + 0.06);
+            } else {
+              // Mistimed EARLY / LATE strike raises noise
+              this.noiseLevel = Math.min(1.0, this.noiseLevel + 0.24);
             }
 
             this.score += points;
@@ -2369,6 +2374,9 @@
           } else {
             // Free resonant mallet strike at the aperture network's current pitch
             this.centerPulse = 0.65;
+            if (this.state === GAME_STATE.PLAYING) {
+              this.noiseLevel = Math.min(1.0, this.noiseLevel + 0.18);
+            }
             this.apertureNetwork.strikeBoth(this.audio);
             this.apertureNetwork.rotateBoth(0.16);
             this.spawnShockwave(centerX, centerY, "#f5b963", ringRadius * 0.65);
@@ -2413,11 +2421,13 @@
           }
           if (this.hudStatus) {
             let status = "IDLE";
-            if (this.captureCooldown > 0) status = "COOLDOWN";
+            if (this.noiseLevel >= 0.78) status = "NOISE ALERT";
+            else if (this.captureCooldown > 0) status = "COOLDOWN";
             else if (this.silhouetteTarget && this.silhouetteTarget.lockProgress > 0.05) status = "CAPTURING";
             else if (this.player && this.player.speedRatio > 0.15) status = "MOVING";
             else if (this.irisKeys && (this.irisKeys.open || this.irisKeys.close || this.irisKeys.rotLeft || this.irisKeys.rotRight)) status = "ALIGNING";
             this.hudStatus.textContent = status;
+            this.hudStatus.style.color = status === "NOISE ALERT" ? "#e86a58" : "#f7f3eb";
           }
           this.renderLives();
         }
@@ -2490,8 +2500,12 @@
           if (this.activeDampeners && this.dampeners.length > 0) {
             for (const d of this.dampeners) {
               d.update(dt, this.cm.centerX, this.cm.centerY, this.cm.ringRadius);
+              const dist = Math.hypot(this.player.x - d.x, this.player.y - d.y);
+              // Unsafe proximity to warning/active dampener raises noise meter
+              if ((d.state === "WARNING" || d.state === "ACTIVE") && dist < d.radius * 2.2) {
+                this.noiseLevel = Math.min(1.0, this.noiseLevel + dt * 0.55);
+              }
               if (d.state === "ACTIVE" && this.dampenerHitCooldown <= 0) {
-                const dist = Math.hypot(this.player.x - d.x, this.player.y - d.y);
                 if (dist < d.radius + CONFIG.PLAYER_RADIUS) {
                   this.dampenerHitCooldown = 1.0;
                   this.lives = Math.max(0, this.lives - 1);
@@ -2553,6 +2567,22 @@
             }
             if (this.irisKeys.rotRight) {
               this.apertureNetwork.rotateBoth(dt * 2.2);
+            }
+          }
+
+          // Noise overflow penalty state when meter hits max
+          if (this.state === GAME_STATE.PLAYING && this.noiseLevel >= 1.0 && this.dampenerHitCooldown <= 0) {
+            this.dampenerHitCooldown = 1.6;
+            this.noiseLevel = 0.55;
+            this.lives = Math.max(0, this.lives - 1);
+            this.combo = 1;
+            this.audio.playMiss();
+            this.spawnShockwave(this.player.x, this.player.y, "#e86a58", 110);
+            this.spawnPopup(this.player.x, this.player.y - 26, "TOO LOUD! -1", "#e86a58", 17);
+            this.updateHUD();
+            if (this.lives <= 0) {
+              this.endGame();
+              return;
             }
           }
 
