@@ -741,6 +741,31 @@
       }
 
       /* =====================================================================
+       * 4D. SILHOUETTE TARGETS (Dual-Node Focus Alignment Goals)
+       * =================================================================== */
+      const SILHOUETTE_SHAPES = ["bell", "diamond", "crescent", "arch"];
+
+      class SilhouetteTarget {
+        constructor() {
+          this.shape = SILHOUETTE_SHAPES[Math.floor(Math.random() * SILHOUETTE_SHAPES.length)];
+          this.reqA = 0.25 + Math.floor(Math.random() * 14) * 0.05; // 0.25 .. 0.90
+          this.reqB = 0.25 + Math.floor(Math.random() * 14) * 0.05;
+          this.tolerance = 0.12;
+          this.lockProgress = 0; // 0 -> 1 when both nodes match
+          this.appear = 0;
+        }
+
+        getAlignment(network) {
+          const errA = Math.abs(network.nodes[0].focus - this.reqA);
+          const errB = Math.abs(network.nodes[1].focus - this.reqB);
+          const matchA = errA <= this.tolerance;
+          const matchB = errB <= this.tolerance;
+          const closeness = Math.max(0, 1 - (errA + errB) / 0.8);
+          return { matchA, matchB, closeness, bothMatched: matchA && matchB };
+        }
+      }
+
+      /* =====================================================================
        * 5. RENDERING SYSTEM (Layered Draw Pipeline)
        * =================================================================== */
       class Renderer {
@@ -762,6 +787,7 @@
           this.drawMarimbaStructure(ctx, centerX, centerY, ringRadius);
           this.drawMarimbaBars(ctx, centerX, centerY, ringRadius, game);
           this.drawApertureNetwork(ctx, game.apertureNetwork, game.ambientTime);
+          this.drawSilhouetteTarget(ctx, game.silhouetteTarget, game.apertureNetwork, centerX, centerY, ringRadius, game.ambientTime);
           this.drawApertureArc(ctx, centerX, centerY, ringRadius, game);
           this.drawNotes(ctx, centerX, centerY, ringRadius, game);
           this.drawExplorer(ctx, game.player, game.ambientTime);
@@ -1261,6 +1287,88 @@
           ctx.restore();
         }
 
+        drawSilhouetteTarget(ctx, target, network, cx, cy, r, time) {
+          if (!target || !network) return;
+          const { matchA, matchB, closeness, bothMatched } = target.getAlignment(network);
+          const tx = cx;
+          const ty = cy - r * 0.50;
+          const size = Math.max(22, r * 0.14);
+
+          ctx.save();
+          ctx.translate(tx, ty);
+          ctx.globalAlpha = Math.min(1, target.appear);
+
+          // Alignment halo ring
+          ctx.beginPath();
+          ctx.arc(0, 0, size + 10, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(18, 12, 22, 0.72)";
+          ctx.fill();
+          ctx.strokeStyle = bothMatched ? "#ffe2a8" : `rgba(245, 185, 99, ${0.22 + closeness * 0.45})`;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Lock-in progress arc
+          if (target.lockProgress > 0.01) {
+            ctx.beginPath();
+            ctx.arc(0, 0, size + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * target.lockProgress);
+            ctx.strokeStyle = "#ffe2a8";
+            ctx.lineWidth = 3.5;
+            ctx.shadowColor = "#f5b963";
+            ctx.shadowBlur = 12;
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+          }
+
+          // Silhouette shape (brightens into gold as aligned)
+          const pulse = bothMatched ? 1 + Math.sin(time * 12) * 0.06 : 1;
+          ctx.save();
+          ctx.scale(pulse, pulse);
+          ctx.fillStyle = bothMatched ? "#ffe2a8" : "#120d16";
+          ctx.strokeStyle = bothMatched ? "#f5b963" : "rgba(245, 185, 99, 0.65)";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          if (target.shape === "diamond") {
+            ctx.moveTo(0, -size * 0.8);
+            ctx.lineTo(size * 0.65, 0);
+            ctx.lineTo(0, size * 0.8);
+            ctx.lineTo(-size * 0.65, 0);
+            ctx.closePath();
+          } else if (target.shape === "bell") {
+            ctx.arc(0, -size * 0.15, size * 0.45, Math.PI, 0);
+            ctx.lineTo(size * 0.68, size * 0.55);
+            ctx.lineTo(-size * 0.68, size * 0.55);
+            ctx.closePath();
+          } else if (target.shape === "crescent") {
+            ctx.arc(0, 0, size * 0.68, 0.3, Math.PI * 2 - 0.3);
+            ctx.arc(size * 0.28, -size * 0.08, size * 0.52, Math.PI * 2 - 0.5, 0.5, true);
+            ctx.closePath();
+          } else {
+            // arch
+            ctx.arc(0, size * 0.15, size * 0.62, Math.PI, 0);
+            ctx.lineTo(size * 0.62, size * 0.62);
+            ctx.lineTo(size * 0.26, size * 0.62);
+            ctx.arc(0, size * 0.15, size * 0.26, 0, Math.PI, true);
+            ctx.lineTo(-size * 0.62, size * 0.62);
+            ctx.closePath();
+          }
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+
+          // Individual Node A / Node B focus requirement badge
+          const aText = `A:${Math.round(target.reqA * 100)}%`;
+          const bText = `B:${Math.round(target.reqB * 100)}%`;
+          ctx.font = "700 10px system-ui, sans-serif";
+          ctx.textAlign = "right";
+          ctx.fillStyle = matchA ? "#9be5aa" : "#f5b963";
+          ctx.fillText(aText, -5, size + 26);
+          ctx.textAlign = "left";
+          ctx.fillStyle = matchB ? "#9be5aa" : "#5fa8d3";
+          ctx.fillText(bText, 5, size + 26);
+
+          ctx.restore();
+        }
+
         drawGuideTracks(ctx, cx, cy, r) {
           ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
           ctx.lineWidth = 1;
@@ -1420,6 +1528,9 @@
 
           // Two-node mallet pitch aperture network
           this.apertureNetwork = new ApertureNetwork();
+
+          // Active silhouette focus target
+          this.silhouetteTarget = new SilhouetteTarget();
 
           // UI references
           this.hudScore = document.getElementById("hud-score");
@@ -1876,6 +1987,30 @@
             this.cm.ringRadius,
             this.cm.width
           );
+
+          // Update silhouette target focus alignment
+          if (this.silhouetteTarget) {
+            this.silhouetteTarget.appear = Math.min(1, this.silhouetteTarget.appear + dt * 2.5);
+            const { bothMatched } = this.silhouetteTarget.getAlignment(this.apertureNetwork);
+            if (bothMatched) {
+              this.silhouetteTarget.lockProgress += dt * 2.2;
+              if (this.silhouetteTarget.lockProgress >= 1) {
+                const tx = this.cm.centerX;
+                const ty = this.cm.centerY - this.cm.ringRadius * 0.50;
+                this.score += 100 * this.combo;
+                this.combo = Math.min(12, this.combo + 1);
+                this.centerPulse = 1;
+                this.apertureNetwork.strikeBoth(this.audio);
+                this.spawnBurst(tx, ty, "#ffe2a8", 22);
+                this.spawnShockwave(tx, ty, "#ffe2a8", 110);
+                this.spawnPopup(tx, ty - 28, "ALIGNED! +100", "#ffe2a8", 18);
+                this.updateHUD();
+                this.silhouetteTarget = new SilhouetteTarget();
+              }
+            } else {
+              this.silhouetteTarget.lockProgress = Math.max(0, this.silhouetteTarget.lockProgress - dt * 1.4);
+            }
+          }
 
           // Keyboard rotation updates target angle
           if (this.input.keys.left) {
