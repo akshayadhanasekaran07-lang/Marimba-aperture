@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Marimba Aperture</title>
+  <style>
+    :root {
+      --bg-deep: #0f0d14;
+      --bg-mid: #1a1524;
+      --accent-gold: #f5b963;
+      --accent-coral: #e86a58;
+      --text-primary: #f7f3eb;
+      --text-muted: #9b92a8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at center, var(--bg-mid) 0%, var(--bg-deep) 75%);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text-primary);
+    }
+
+    #game-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    /* Subtle HUD overlay */
+    #hud {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 20px 24px;
+    }
+
+    .hud-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+    }
+
+    .stat-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .stat-value {
+      font-size: 28px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+      line-height: 1.1;
+    }
+
+    .stat-value.accent {
+      color: var(--accent-gold);
+    }
+
+    .lives {
+      display: flex;
+      gap: 8px;
+      margin-top: 6px;
+      justify-content: flex-end;
+    }
+
+    .life-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent-gold);
+      box-shadow: 0 0 10px rgba(245, 185, 99, 0.7);
+      transition: transform 0.2s ease, opacity 0.2s ease, background 0.2s ease;
+    }
+
+    .life-dot.lost {
+      background: rgba(155, 146, 168, 0.25);
+      box-shadow: none;
+      transform: scale(0.75);
+    }
+
+    /* Overlay Screens */
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      background: rgba(15, 13, 20, 0.62);
+      backdrop-filter: blur(6px);
+      transition: opacity 0.25s ease;
+      pointer-events: auto;
+    }
+
+    .overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .title {
+      font-size: clamp(32px, 6vw, 56px);
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      background: linear-gradient(135deg, #ffe2a8 0%, #f5b963 45%, #e86a58 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      margin-bottom: 10px;
+    }
+
+    .subtitle {
+      font-size: clamp(14px, 2.2vw, 17px);
+      color: var(--text-muted);
+      max-width: 420px;
+      line-height: 1.5;
+      margin-bottom: 28px;
+    }
+
+    .btn {
+      padding: 14px 36px;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--bg-deep);
+      background: linear-gradient(135deg, #ffd78c 0%, #f5b963 100%);
+      border: none;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(245, 185, 99, 0.35);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 28px rgba(245, 185, 99, 0.5);
+    }
+
+    .btn:active {
+      transform: translateY(0);
+    }
+
+    .controls-hint {
+      margin-top: 18px;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .score-summary {
+      display: flex;
+      gap: 32px;
+      margin-bottom: 28px;
+    }
+
+    #audio-toggle {
+      position: absolute;
+      bottom: 18px;
+      right: 22px;
+      pointer-events: auto;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text-primary);
+      font-size: 12px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      letter-spacing: 0.06em;
+      transition: background 0.15s ease;
+    }
+
+    #audio-toggle:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas" aria-label="Marimba Aperture Game Canvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div class="hud-top">
+        <div class="stat-group">
+          <span class="stat-label">Score</span>
+          <span class="stat-value" id="hud-score">0</span>
+        </div>
+        <div class="stat-group" style="text-align: center;">
+          <span class="stat-label">Combo</span>
+          <span class="stat-value accent" id="hud-combo">x1</span>
+        </div>
+        <div class="stat-group" style="text-align: right;">
+          <span class="stat-label">Resonance</span>
+          <div class="lives" id="hud-lives"></div>
+        </div>
+      </div>
+      <button id="audio-toggle" type="button">Sound: ON</button>
+    </div>
+
+    <!-- Start Menu Overlay -->
+    <div class="overlay" id="menu-overlay">
+      <h1 class="title">Marimba Aperture</h1>
+      <p class="subtitle">
+        Align the glowing aperture with incoming notes before they cross the wooden marimba ring.
+      </p>
+      <button class="btn" id="start-btn" type="button">Play</button>
+      <p class="controls-hint">Move pointer / Touch &bull; A / D or &larr; / &rarr; keys</p>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div class="overlay hidden" id="gameover-overlay">
+      <h2 class="title" style="font-size: clamp(28px, 5vw, 44px);">Silence Falls</h2>
+      <div class="score-summary">
+        <div class="stat-group">
+          <span class="stat-label">Score</span>
+          <span class="stat-value" id="final-score">0</span>
+        </div>
+        <div class="stat-group">
+          <span class="stat-label">Best</span>
+          <span class="stat-value accent" id="final-best">0</span>
+        </div>
+      </div>
+      <button class="btn" id="restart-btn" type="button">Play Again</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* =====================================================================
+       * 1. CONFIGURATION & CONSTANTS
+       * =================================================================== */
+      const CONFIG = {
+        BAR_COUNT: 8,
+        // C Major Pentatonic + octave (warm marimba tuning)
+        FREQUENCIES: [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25],
+        BAR_COLORS: [
+          "#e07a5f", "#ea8c55", "#f2a65a", "#f5be63",
+          "#81b29a", "#5fa8d3", "#7b8cde", "#b388eb"
+        ],
+        MAX_LIVES: 5,
+        BASE_SPAWN_INTERVAL: 1.35,   // seconds
+        MIN_SPAWN_INTERVAL: 0.42,    // seconds
+        BASE_NOTE_SPEED: 0.44,       // normalized radius units / sec
+        MAX_NOTE_SPEED: 0.92,
+        APERTURE_HALF_ARC: Math.PI / 8 + 0.08, // half-width of catch window (radians)
+        KEYBOARD_ROTATE_SPEED: 4.2,  // rad/s
+        MAX_DT: 0.05                 // clamp delta time to avoid tab-switch spikes
+      };
+
+      const GAME_STATE = {
+        MENU: "MENU",
+        PLAYING: "PLAYING",
+        GAME_OVER: "GAME_OVER"
+      };
+
+      /* =====================================================================
+       * 2. AUDIO ENGINE (Web Audio API Marimba Synthesizer)
+       * =================================================================== */
+      class AudioEngine {
+        constructor() {
+          this.ctx = null;
+          this.enabled = true;
+        }
+
+        unlock() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+              this.ctx = new AudioCtx();
+            }
+          }
+          if (this.ctx && this.ctx.state === "suspended") {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+
+        setEnabled(enabled) {
+          this.enabled = enabled;
+        }
+
+        playNote(barIndex, velocity = 1) {
+          if (!this.enabled || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const freq = CONFIG.FREQUENCIES[barIndex % CONFIG.FREQUENCIES.length];
+
+          // Fundamental warm wooden tone
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, now);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(0.28 * velocity, now + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.68);
+
+          // Harmonic overtone (marimba 4th-partial mallet click)
+          const overtone = this.ctx.createOscillator();
+          const overGain = this.ctx.createGain();
+          overtone.type = "triangle";
+          overtone.frequency.setValueAtTime(freq * 4, now);
+
+          overGain.gain.setValueAtTime(0.001, now);
+          overGain.gain.exponentialRampToValueAtTime(0.07 * velocity, now + 0.004);
+          overGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+          overtone.connect(overGain);
+          overGain.connect(this.ctx.destination);
+          overtone.start(now);
+          overtone.stop(now + 0.1);
+        }
+
+        playMiss() {
+          if (!this.enabled || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(115, now);
+          osc.frequency.exponentialRampToValueAtTime(62, now + 0.22);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(0.11, now + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.25);
+        }
+      }
+
+      /* =====================================================================
+       * 3. CANVAS MANAGER (Responsive Full-Viewport + DPR Scaling)
+       * =================================================================== */
+      class CanvasManager {
+        constructor(canvas) {
+          this.canvas = canvas;
+          this.ctx = canvas.getContext("2d");
+          this.width = 0;
+          this.height = 0;
+          this.centerX = 0;
+          this.centerY = 0;
+          this.ringRadius = 0;
+          this.dpr = 1;
+
+          this.resize = this.resize.bind(this);
+          window.addEventListener("resize", this.resize);
+          this.resize();
+        }
+
+        resize() {
+          const rect = this.canvas.parentElement.getBoundingClientRect();
+          this.width = Math.max(1, rect.width);
+          this.height = Math.max(1, rect.height);
+          this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+          this.canvas.width = Math.round(this.width * this.dpr);
+          this.canvas.height = Math.round(this.height * this.dpr);
+
+          this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+          this.centerX = this.width * 0.5;
+          this.centerY = this.height * 0.5;
+          this.ringRadius = Math.min(this.width, this.height) * 0.34;
+        }
+      }
+
+      /* =====================================================================
+       * 4. INPUT HANDLER (Pointer / Touch + Keyboard)
+       * =================================================================== */
+      class InputHandler {
+        constructor(canvasManager, onAngleTarget) {
+          this.cm = canvasManager;
+          this.onAngleTarget = onAngleTarget;
+          this.keys = { left: false, right: false };
+
+          this.handlePointer = this.handlePointer.bind(this);
+          this.handleKeyDown = this.handleKeyDown.bind(this);
+          this.handleKeyUp = this.handleKeyUp.bind(this);
+
+          window.addEventListener("pointermove", this.handlePointer);
+          window.addEventListener("pointerdown", this.handlePointer);
+          window.addEventListener("keydown", this.handleKeyDown);
+          window.addEventListener("keyup", this.handleKeyUp);
+        }
+
+        handlePointer(e) {
+          const rect = this.cm.canvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          const dx = x - this.cm.centerX;
+          const dy = y - this.cm.centerY;
+          if (dx * dx + dy * dy > 16) {
+            this.onAngleTarget(Math.atan2(dy, dx));
+          }
+        }
+
+        handleKeyDown(e) {
+          if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+            this.keys.left = true;
+          } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+            this.keys.right = true;
+          }
+        }
+
+        handleKeyUp(e) {
+          if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+            this.keys.left = false;
+          } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+            this.keys.right = false;
+          }
+        }
+      }
+
+      /* =====================================================================
+       * 5. RENDERING SYSTEM (Layered Draw Pipeline)
+       * =================================================================== */
+      class Renderer {
+        constructor(canvasManager) {
+          this.cm = canvasManager;
+        }
+
+        render(game) {
+          const { ctx, width, height, centerX, centerY, ringRadius } = this.cm;
+
+          ctx.clearRect(0, 0, width, height);
+
+          this.drawBackground(ctx, centerX, centerY, ringRadius, game);
+          this.drawGuideTracks(ctx, centerX, centerY, ringRadius);
+          this.drawMarimbaBars(ctx, centerX, centerY, ringRadius, game);
+          this.drawApertureArc(ctx, centerX, centerY, ringRadius, game);
+          this.drawNotes(ctx, centerX, centerY, ringRadius, game);
+          this.drawParticles(ctx, game);
+          this.drawCenterCore(ctx, centerX, centerY, ringRadius, game);
+        }
+
+        drawBackground(ctx, cx, cy, r, game) {
+          // Subtle radial ambient glow reacting to recent hits
+          const pulse = game.centerPulse;
+          const grad = ctx.createRadialGradient(cx, cy, r * 0.05, cx, cy, r * 1.9);
+          grad.addColorStop(0, `rgba(245, 185, 99, ${0.06 + pulse * 0.14})`);
+          grad.addColorStop(0.5, "rgba(42, 31, 56, 0.25)");
+          grad.addColorStop(1, "rgba(15, 13, 20, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * 1.9, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Concentric acoustic ripple rings
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
+          ctx.lineWidth = 1;
+          for (const factor of [0.35, 0.65, 1.0, 1.28]) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, r * factor, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+
+        drawGuideTracks(ctx, cx, cy, r) {
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
+          ctx.lineWidth = 1;
+          for (let i = 0; i < CONFIG.BAR_COUNT; i++) {
+            const angle = (i / CONFIG.BAR_COUNT) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(angle) * (r * 0.14), cy + Math.sin(angle) * (r * 0.14));
+            ctx.lineTo(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r);
+            ctx.stroke();
+          }
+        }
+
+        drawMarimbaBars(ctx, cx, cy, r, game) {
+          const arcSpan = (Math.PI * 2) / CONFIG.BAR_COUNT;
+          const gap = 0.07;
+
+          for (let i = 0; i < CONFIG.BAR_COUNT; i++) {
+            const centerAngle = i * arcSpan;
+            const glow = game.barGlows[i];
+            const color = CONFIG.BAR_COLORS[i];
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, centerAngle - arcSpan * 0.5 + gap, centerAngle + arcSpan * 0.5 - gap);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 12 + glow * 8;
+            ctx.lineCap = "round";
+            ctx.globalAlpha = 0.35 + glow * 0.65;
+            if (glow > 0.05) {
+              ctx.shadowColor = color;
+              ctx.shadowBlur = 18 * glow;
+            }
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        drawApertureArc(ctx, cx, cy, r, game) {
+          const start = game.apertureAngle - CONFIG.APERTURE_HALF_ARC;
+          const end = game.apertureAngle + CONFIG.APERTURE_HALF_ARC;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, r + 18, start, end);
+          ctx.strokeStyle = "#ffe6b3";
+          ctx.lineWidth = 5;
+          ctx.lineCap = "round";
+          ctx.shadowColor = "#f5b963";
+          ctx.shadowBlur = 14;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        drawNotes(ctx, cx, cy, r, game) {
+          for (const note of game.notes) {
+            const dist = note.progress * r;
+            const x = cx + Math.cos(note.angle) * dist;
+            const y = cy + Math.sin(note.angle) * dist;
+            const color = CONFIG.BAR_COLORS[note.barIndex];
+            const size = 7 + note.progress * 6;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 16;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(x, y, size * 0.42, 0, Math.PI * 2);
+            ctx.fillStyle = "#fff8eb";
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        drawParticles(ctx, game) {
+          for (const p of game.particles) {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, p.life);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+            ctx.fillStyle = p.color;
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        drawCenterCore(ctx, cx, cy, r, game) {
+          const baseRadius = Math.max(12, r * 0.09);
+          const pulseRadius = baseRadius + game.centerPulse * 8;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, pulseRadius, 0, Math.PI * 2);
+          ctx.fillStyle = "#1d1726";
+          ctx.strokeStyle = "rgba(245, 185, 99, 0.55)";
+          ctx.lineWidth = 2;
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, baseRadius * 0.42, 0, Math.PI * 2);
+          ctx.fillStyle = "#f5b963";
+          ctx.globalAlpha = 0.75 + game.centerPulse * 0.25;
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      /* =====================================================================
+       * 6. CORE GAME CONTROLLER & LOOP
+       * =================================================================== */
+      class Game {
+        constructor() {
+          this.canvas = document.getElementById("game-canvas");
+          this.cm = new CanvasManager(this.canvas);
+          this.audio = new AudioEngine();
+          this.renderer = new Renderer(this.cm);
+
+          // State
+          this.state = GAME_STATE.MENU;
+          this.score = 0;
+          this.bestScore = this.loadBestScore();
+          this.combo = 1;
+          this.lives = CONFIG.MAX_LIVES;
+          this.elapsed = 0;
+          this.spawnTimer = 0.6;
+
+          this.apertureAngle = -Math.PI / 2;
+          this.targetAngle = this.apertureAngle;
+          this.notes = [];
+          this.particles = [];
+          this.barGlows = new Array(CONFIG.BAR_COUNT).fill(0);
+          this.centerPulse = 0;
+
+          // UI references
+          this.hudScore = document.getElementById("hud-score");
+          this.hudCombo = document.getElementById("hud-combo");
+          this.hudLives = document.getElementById("hud-lives");
+          this.menuOverlay = document.getElementById("menu-overlay");
+          this.gameoverOverlay = document.getElementById("gameover-overlay");
+          this.finalScore = document.getElementById("final-score");
+          this.finalBest = document.getElementById("final-best");
+          this.audioToggle = document.getElementById("audio-toggle");
+
+          this.input = new InputHandler(this.cm, (angle) => {
+            this.targetAngle = angle;
+          });
+
+          this.bindUI();
+          this.renderLives();
+
+          // Start loop
+          this.lastTime = performance.now();
+          this.loop = this.loop.bind(this);
+          requestAnimationFrame(this.loop);
+        }
+
+        bindUI() {
+          document.getElementById("start-btn").addEventListener("click", () => {
+            this.audio.unlock();
+            this.start();
+          });
+
+          document.getElementById("restart-btn").addEventListener("click", () => {
+            this.audio.unlock();
+            this.start();
+          });
+
+          this.audioToggle.addEventListener("click", () => {
+            this.audio.unlock();
+            const next = !this.audio.enabled;
+            this.audio.setEnabled(next);
+            this.audioToggle.textContent = next ? "Sound: ON" : "Sound: OFF";
+          });
+        }
+
+        loadBestScore() {
+          try {
+            return parseInt(localStorage.getItem("marimba-aperture-best") || "0", 10) || 0;
+          } catch {
+            return 0;
+          }
+        }
+
+        saveBestScore(value) {
+          try {
+            localStorage.setItem("marimba-aperture-best", String(value));
+          } catch {
+            // ignore storage errors
+          }
+        }
+
+        start() {
+          this.state = GAME_STATE.PLAYING;
+          this.score = 0;
+          this.combo = 1;
+          this.lives = CONFIG.MAX_LIVES;
+          this.elapsed = 0;
+          this.spawnTimer = 0.5;
+          this.notes = [];
+          this.particles = [];
+          this.barGlows.fill(0);
+          this.centerPulse = 0.5;
+
+          this.menuOverlay.classList.add("hidden");
+          this.gameoverOverlay.classList.add("hidden");
+          this.updateHUD();
+        }
+
+        endGame() {
+          this.state = GAME_STATE.GAME_OVER;
+          if (this.score > this.bestScore) {
+            this.bestScore = this.score;
+            this.saveBestScore(this.bestScore);
+          }
+          this.finalScore.textContent = String(this.score);
+          this.finalBest.textContent = String(this.bestScore);
+          this.gameoverOverlay.classList.remove("hidden");
+        }
+
+        spawnNote() {
+          const barIndex = Math.floor(Math.random() * CONFIG.BAR_COUNT);
+          const angle = (barIndex / CONFIG.BAR_COUNT) * Math.PI * 2;
+          const difficulty = Math.min(1, this.elapsed / 75);
+          const speed = CONFIG.BASE_NOTE_SPEED + (CONFIG.MAX_NOTE_SPEED - CONFIG.BASE_NOTE_SPEED) * difficulty;
+
+          this.notes.push({
+            barIndex,
+            angle,
+            progress: 0.08,
+            speed
+          });
+        }
+
+        spawnBurst(x, y, color, count = 12) {
+          for (let i = 0; i < count; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const speed = 50 + Math.random() * 140;
+            this.particles.push({
+              x,
+              y,
+              vx: Math.cos(a) * speed,
+              vy: Math.sin(a) * speed,
+              size: 2.5 + Math.random() * 3.5,
+              life: 1,
+              color
+            });
+          }
+        }
+
+        normalizeAngleDiff(a, b) {
+          let diff = a - b;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          return diff;
+        }
+
+        updateHUD() {
+          this.hudScore.textContent = String(this.score);
+          this.hudCombo.textContent = `x${this.combo}`;
+          this.renderLives();
+        }
+
+        renderLives() {
+          this.hudLives.innerHTML = "";
+          for (let i = 0; i < CONFIG.MAX_LIVES; i++) {
+            const dot = document.createElement("span");
+            dot.className = "life-dot" + (i >= this.lives ? " lost" : "");
+            this.hudLives.appendChild(dot);
+          }
+        }
+
+        update(dt) {
+          // Decay visual glows
+          this.centerPulse = Math.max(0, this.centerPulse - dt * 2.5);
+          for (let i = 0; i < CONFIG.BAR_COUNT; i++) {
+            this.barGlows[i] = Math.max(0, this.barGlows[i] - dt * 2.8);
+          }
+
+          // Update particles
+          for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vx *= 0.94;
+            p.vy *= 0.94;
+            p.life -= dt * 1.9;
+            if (p.life <= 0) {
+              this.particles.splice(i, 1);
+            }
+          }
+
+          // Keyboard rotation updates target angle
+          if (this.input.keys.left) {
+            this.targetAngle -= CONFIG.KEYBOARD_ROTATE_SPEED * dt;
+          }
+          if (this.input.keys.right) {
+            this.targetAngle += CONFIG.KEYBOARD_ROTATE_SPEED * dt;
+          }
+
+          // Smooth aperture follow
+          const diff = this.normalizeAngleDiff(this.targetAngle, this.apertureAngle);
+          this.apertureAngle += diff * Math.min(1, dt * 18);
+
+          if (this.state !== GAME_STATE.PLAYING) {
+            // Ambient gentle rotation on menu/game over
+            this.targetAngle += dt * 0.22;
+            return;
+          }
+
+          // Gameplay timing
+          this.elapsed += dt;
+          this.spawnTimer -= dt;
+          if (this.spawnTimer <= 0) {
+            this.spawnNote();
+            const difficulty = Math.min(1, this.elapsed / 75);
+            this.spawnTimer =
+              CONFIG.BASE_SPAWN_INTERVAL -
+              (CONFIG.BASE_SPAWN_INTERVAL - CONFIG.MIN_SPAWN_INTERVAL) * difficulty;
+          }
+
+          // Update notes
+          const { centerX, centerY, ringRadius } = this.cm;
+          for (let i = this.notes.length - 1; i >= 0; i--) {
+            const note = this.notes[i];
+            note.progress += note.speed * dt;
+
+            if (note.progress >= 1.0) {
+              const angleDiff = Math.abs(this.normalizeAngleDiff(note.angle, this.apertureAngle));
+              const hitX = centerX + Math.cos(note.angle) * ringRadius;
+              const hitY = centerY + Math.sin(note.angle) * ringRadius;
+              const color = CONFIG.BAR_COLORS[note.barIndex];
+
+              if (angleDiff <= CONFIG.APERTURE_HALF_ARC) {
+                // Caught!
+                this.score += 10 * this.combo;
+                this.combo = Math.min(12, this.combo + 1);
+                this.barGlows[note.barIndex] = 1;
+                this.centerPulse = 1;
+                this.audio.playNote(note.barIndex);
+                this.spawnBurst(hitX, hitY, color, 14);
+              } else {
+                // Missed
+                this.combo = 1;
+                this.lives -= 1;
+                this.audio.playMiss();
+                this.spawnBurst(hitX, hitY, "#e86a58", 8);
+              }
+
+              this.notes.splice(i, 1);
+              this.updateHUD();
+
+              if (this.lives <= 0) {
+                this.endGame();
+                break;
+              }
+            }
+          }
+        }
+
+        loop(now) {
+          const dt = Math.min(CONFIG.MAX_DT, (now - this.lastTime) / 1000);
+          this.lastTime = now;
+
+          this.update(dt);
+          this.renderer.render(this);
+
+          requestAnimationFrame(this.loop);
+        }
+      }
+
+      // Bootstrap
+      window.addEventListener("DOMContentLoaded", () => {
+        new Game();
+      });
+    })();
+  </script>
+</body>
+</html>
