@@ -2016,7 +2016,7 @@
 
           document.getElementById("continueBtn").addEventListener("click", () => {
             this.audio.unlock();
-            this.startLevel(2);
+            this.startLevel(this.level >= 2 ? 1 : 2);
           });
 
           this.audioToggle.addEventListener("click", () => {
@@ -2243,6 +2243,16 @@
             this.bestScore = this.score;
             this.saveBestScore(this.bestScore);
           }
+          const isFinal = this.level >= 2;
+          const titleEl = this.victoryOverlay ? this.victoryOverlay.querySelector("h2") : null;
+          const subEl = this.victoryOverlay ? this.victoryOverlay.querySelector("p") : null;
+          const btnEl = document.getElementById("continueBtn");
+          if (titleEl) titleEl.textContent = isFinal ? "Amphitheater Mastered!" : "Level 1 Clear!";
+          if (subEl) subEl.textContent = isFinal
+            ? "All Level 2 targets captured before the lights faded!"
+            : "First Resonance mastered. Ready for Level 2?";
+          if (btnEl) btnEl.textContent = isFinal ? "Play Again" : "Continue to Level 2";
+
           document.getElementById("win-score").textContent = String(this.score);
           document.getElementById("win-captures").textContent = `${this.captures} / ${this.levelTarget}`;
           document.getElementById("win-light").textContent = `${Math.ceil(this.lightRemaining)}s`;
@@ -2660,8 +2670,8 @@
                 this.silhouetteTarget = null; // remove captured target
                 this.updateHUD();
 
-                // Clear Level 1 win check
-                if (this.level === 1 && this.captures >= this.levelTarget) {
+                // Clear Level 1 & Level 2 win check
+                if (this.captures >= this.levelTarget) {
                   this.winLevel();
                   return;
                 }
