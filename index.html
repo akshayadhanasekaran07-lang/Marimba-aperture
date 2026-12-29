@@ -61,6 +61,31 @@
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .noise-meter {
+      width: 84px;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.10);
+      overflow: hidden;
+      margin-top: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .noise-fill {
+      height: 100%;
+      width: 12%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #9be5aa 0%, #f5b963 65%, #e86a58 100%);
+      transition: width 0.08s linear;
+    }
+
+    .stat-value.small {
+      font-size: 16px;
+      font-weight: 700;
     }
 
     .stat-group {
@@ -275,20 +300,40 @@
     <div id="hud">
       <div class="hud-top">
         <div class="stat-group">
+          <span class="stat-label">Level</span>
+          <span class="stat-value accent" id="hud-level">1</span>
+        </div>
+        <div class="stat-group">
           <span class="stat-label">Score</span>
           <span class="stat-value" id="hud-score">0</span>
         </div>
         <div class="stat-group" style="text-align: center;">
-          <span class="stat-label">Combo</span>
-          <span class="stat-value accent" id="hud-combo">x1</span>
-        </div>
-        <div class="stat-group" style="text-align: center;">
           <span class="stat-label">Captures</span>
-          <span class="stat-value accent" id="hud-captures">0</span>
+          <span class="stat-value accent" id="hud-captures">0 / 3</span>
         </div>
         <div class="stat-group" style="text-align: center;">
           <span class="stat-label">Light</span>
           <span class="stat-value accent" id="hud-timer">45s</span>
+        </div>
+        <div class="stat-group" style="text-align: center;">
+          <span class="stat-label">Aperture Focus</span>
+          <span class="stat-value small" id="hud-focus">A:60% B:60%</span>
+        </div>
+        <div class="stat-group" style="text-align: center;">
+          <span class="stat-label">Mallet Pitch</span>
+          <span class="stat-value small accent" id="hud-pitch">G4 • C5</span>
+        </div>
+        <div class="stat-group" style="text-align: center;">
+          <span class="stat-label">Noise</span>
+          <div class="noise-meter"><div class="noise-fill" id="hud-noise"></div></div>
+        </div>
+        <div class="stat-group" style="text-align: center;">
+          <span class="stat-label">Status</span>
+          <span class="stat-value small" id="hud-status">IDLE</span>
+        </div>
+        <div class="stat-group" style="text-align: center;">
+          <span class="stat-label">Combo</span>
+          <span class="stat-value accent" id="hud-combo">x1</span>
         </div>
         <div class="stat-group" style="text-align: right;">
           <span class="stat-label">Resonance</span>
@@ -358,7 +403,16 @@
           "#81b29a", "#5fa8d3", "#7b8cde", "#b388eb"
         ],
         MAX_LIVES: 5,
-        LIGHT_DURATION: 45,          // seconds before amphitheater lights fade out
+        LIGHT_DURATION: 75,          // generous Level 1 lighting time (seconds)
+        LEVEL_1: {
+          name: "Level 1: First Resonance",
+          lightDuration: 75,
+          targetCount: 3,
+          shapes: ["diamond", "bell"],
+          tolerance: 0.16,
+          activeDampeners: false,
+          twoNodeNetwork: true
+        },
         BASE_SPAWN_INTERVAL: 1.35,   // seconds
         MIN_SPAWN_INTERVAL: 0.42,    // seconds
         BASE_NOTE_SPEED: 0.44,       // normalized radius units / sec
@@ -755,11 +809,18 @@
       const SILHOUETTE_SHAPES = ["bell", "diamond", "crescent", "arch"];
 
       class SilhouetteTarget {
-        constructor() {
-          this.shape = SILHOUETTE_SHAPES[Math.floor(Math.random() * SILHOUETTE_SHAPES.length)];
-          this.reqA = 0.25 + Math.floor(Math.random() * 14) * 0.05; // 0.25 .. 0.90
-          this.reqB = 0.25 + Math.floor(Math.random() * 14) * 0.05;
-          this.tolerance = 0.12;
+        constructor(level = 1) {
+          const isLevel1 = level === 1;
+          const pool = isLevel1 ? CONFIG.LEVEL_1.shapes : SILHOUETTE_SHAPES;
+          this.shape = pool[Math.floor(Math.random() * pool.length)];
+          // Level 1 uses simpler, well-spaced focus requirements
+          this.reqA = isLevel1
+            ? [0.40, 0.60, 0.75][Math.floor(Math.random() * 3)]
+            : 0.25 + Math.floor(Math.random() * 14) * 0.05;
+          this.reqB = isLevel1
+            ? [0.45, 0.65, 0.80][Math.floor(Math.random() * 3)]
+            : 0.25 + Math.floor(Math.random() * 14) * 0.05;
+          this.tolerance = isLevel1 ? CONFIG.LEVEL_1.tolerance : 0.12;
           this.lockProgress = 0; // 0 -> 1 when both nodes match
           this.appear = 0;
         }
@@ -1549,7 +1610,10 @@
           this.score = 0;
           this.bestScore = this.loadBestScore();
           this.combo = 1;
+          this.level = 1;
           this.captures = 0;
+          this.levelTarget = 3;
+          this.noiseLevel = 0.1;
           this.flashAlpha = 0;
           this.captureCooldown = 0;
           this.lives = CONFIG.MAX_LIVES;
@@ -1591,10 +1655,15 @@
           this.silhouetteTarget = new SilhouetteTarget();
 
           // UI references
+          this.hudLevel = document.getElementById("hud-level");
           this.hudScore = document.getElementById("hud-score");
           this.hudCombo = document.getElementById("hud-combo");
           this.hudCaptures = document.getElementById("hud-captures");
           this.hudTimer = document.getElementById("hud-timer");
+          this.hudFocus = document.getElementById("hud-focus");
+          this.hudPitch = document.getElementById("hud-pitch");
+          this.hudNoise = document.getElementById("hud-noise");
+          this.hudStatus = document.getElementById("hud-status");
           this.hudLives = document.getElementById("hud-lives");
           this.menuOverlay = document.getElementById("menu-overlay");
           this.gameoverOverlay = document.getElementById("gameover-overlay");
@@ -1795,17 +1864,22 @@
           this.state = GAME_STATE.PLAYING;
           this.score = 0;
           this.combo = 1;
+          this.level = 1;
           this.captures = 0;
+          this.levelTarget = 3;
+          this.noiseLevel = 0.1;
           this.flashAlpha = 0;
           this.captureCooldown = 0;
           this.lives = CONFIG.MAX_LIVES;
-          this.lightRemaining = CONFIG.LIGHT_DURATION;
+          this.activeDampeners = CONFIG.LEVEL_1.activeDampeners;
+          this.lightRemaining = CONFIG.LEVEL_1.lightDuration;
           this.elapsed = 0;
           this.spawnTimer = 0.5;
           this.notes = [];
           this.particles = [];
           this.shockwaves = [];
           this.popups = [];
+          this.silhouetteTarget = new SilhouetteTarget(1);
           this.barGlows.fill(0);
           this.centerPulse = 0.5;
           this.player.reset(
@@ -1958,15 +2032,38 @@
         }
 
         updateHUD() {
+          if (this.hudLevel) this.hudLevel.textContent = String(this.level);
           this.hudScore.textContent = String(this.score);
           this.hudCombo.textContent = `x${this.combo}`;
           if (this.hudCaptures) {
-            this.hudCaptures.textContent = String(this.captures);
+            this.hudCaptures.textContent = `${this.captures} / ${this.levelTarget}`;
           }
           if (this.hudTimer) {
             const secs = Math.max(0, Math.ceil(this.lightRemaining));
             this.hudTimer.textContent = `${secs}s`;
             this.hudTimer.style.color = secs <= 10 ? "#e86a58" : secs <= 20 ? "#f5be63" : "#f5b963";
+          }
+          if (this.hudFocus && this.apertureNetwork) {
+            const aPct = Math.round(this.apertureNetwork.nodes[0].focus * 100);
+            const bPct = Math.round(this.apertureNetwork.nodes[1].focus * 100);
+            this.hudFocus.textContent = `A:${aPct}% B:${bPct}%`;
+          }
+          if (this.hudPitch && this.apertureNetwork) {
+            const pA = this.apertureNetwork.nodes[0].getPitchLabel();
+            const pB = this.apertureNetwork.nodes[1].getPitchLabel();
+            this.hudPitch.textContent = `${pA} • ${pB}`;
+          }
+          if (this.hudNoise) {
+            const pct = Math.max(6, Math.min(100, Math.round(this.noiseLevel * 100)));
+            this.hudNoise.style.width = `${pct}%`;
+          }
+          if (this.hudStatus) {
+            let status = "IDLE";
+            if (this.captureCooldown > 0) status = "COOLDOWN";
+            else if (this.silhouetteTarget && this.silhouetteTarget.lockProgress > 0.05) status = "CAPTURING";
+            else if (this.player && this.player.speedRatio > 0.15) status = "MOVING";
+            else if (this.irisKeys && (this.irisKeys.open || this.irisKeys.close || this.irisKeys.rotLeft || this.irisKeys.rotRight)) status = "ALIGNING";
+            this.hudStatus.textContent = status;
           }
           this.renderLives();
         }
@@ -1995,8 +2092,9 @@
             if (m.x > 1.02) m.x = -0.02;
           }
 
-          // Decay camera flash & visual glows
+          // Decay camera flash, noise meter & visual glows
           this.flashAlpha = Math.max(0, this.flashAlpha - dt * 3.8);
+          this.noiseLevel = Math.max(0.08, this.noiseLevel - dt * 0.9);
           this.centerPulse = Math.max(0, this.centerPulse - dt * 2.5);
           for (let i = 0; i < CONFIG.BAR_COUNT; i++) {
             this.barGlows[i] = Math.max(0, this.barGlows[i] - dt * 2.8);
@@ -2052,6 +2150,9 @@
             }
           }
 
+          // Update live HUD readouts (focus, pitch, noise, status)
+          this.updateHUD();
+
           // Update two-node mallet pitch aperture network
           this.apertureNetwork.update(
             dt,
@@ -2065,7 +2166,7 @@
           if (this.captureCooldown > 0) {
             this.captureCooldown = Math.max(0, this.captureCooldown - dt);
             if (this.captureCooldown === 0 && !this.silhouetteTarget) {
-              this.silhouetteTarget = new SilhouetteTarget();
+              this.silhouetteTarget = new SilhouetteTarget(this.level);
             }
           } else if (this.silhouetteTarget) {
             this.silhouetteTarget.appear = Math.min(1, this.silhouetteTarget.appear + dt * 2.5);
@@ -2076,6 +2177,12 @@
                 const tx = this.cm.centerX;
                 const ty = this.cm.centerY - this.cm.ringRadius * 0.50;
                 this.captures += 1;
+                if (this.captures >= this.levelTarget) {
+                  this.level += 1;
+                  this.levelTarget += 3;
+                  this.spawnPopup(tx, ty - 52, `LEVEL ${this.level}!`, "#9be5aa", 17);
+                }
+                this.noiseLevel = 1.0;
                 this.score += 100 * this.combo;
                 this.combo = Math.min(12, this.combo + 1);
                 this.lightRemaining = Math.min(CONFIG.LIGHT_DURATION, this.lightRemaining + 6);
