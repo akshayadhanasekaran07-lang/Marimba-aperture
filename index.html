@@ -635,6 +635,8 @@
           this.maxNoteIdx = maxNoteIdx;
           this.targetFocus = 0.6; // 0.15 (closed iris) -> 1.0 (open iris)
           this.focus = 0.6;
+          this.targetRotation = 0; // radians
+          this.rotation = 0;
           this.pulse = 0;
           this.bladeCount = 8;
           this.x = 0;
@@ -662,8 +664,9 @@
           this.y = cy;
           this.radius = Math.max(30, Math.min(48, ringRadius * 0.25));
 
-          // Smooth iris aperture blade interpolation
+          // Smooth iris aperture blade focus & rotation interpolation
           this.focus += (this.targetFocus - this.focus) * Math.min(1, dt * 10);
+          this.rotation += (this.targetRotation - this.rotation) * Math.min(1, dt * 10);
           this.pulse = Math.max(0, this.pulse - dt * 2.2);
         }
       }
@@ -686,6 +689,18 @@
         adjustBoth(delta) {
           for (const node of this.nodes) {
             node.targetFocus = Math.max(0.15, Math.min(1.0, node.targetFocus + delta));
+          }
+        }
+
+        rotateNode(index, deltaRad) {
+          const node = this.nodes[index];
+          if (!node) return;
+          node.targetRotation += deltaRad;
+        }
+
+        rotateBoth(deltaRad) {
+          for (const node of this.nodes) {
+            node.targetRotation += deltaRad;
           }
         }
 
@@ -1187,7 +1202,7 @@
 
           // Adjustable overlapping iris shutter blades
           const bladeAngle = (Math.PI * 2) / bladeCount;
-          const twist = (1 - focus) * 0.68; // blades pivot inward as focus closes
+          const twist = (1 - focus) * 0.68 + node.rotation; // blades pivot & rotate smoothly
           for (let i = 0; i < bladeCount; i++) {
             const a = i * bladeAngle + twist;
             ctx.save();
@@ -1437,30 +1452,78 @@
             this.apertureNetwork.strikeBoth(this.audio);
           });
 
-          // Click directly on a circular aperture node to strike it
+          // Click or drag directly on a circular aperture node:
+          // - quick click strikes the node
+          // - drag vertically to open/close iris blades
+          // - drag horizontally to rotate shutter blades
+          let dragNodeIndex = -1;
+          let dragStartX = 0;
+          let dragStartY = 0;
+          let dragLastX = 0;
+          let dragLastY = 0;
+          let dragMoved = false;
+
           this.canvas.addEventListener("pointerdown", (e) => {
             const rect = this.canvas.getBoundingClientRect();
-            const hit = this.apertureNetwork.hitTest(e.clientX - rect.left, e.clientY - rect.top);
+            const px = e.clientX - rect.left;
+            const py = e.clientY - rect.top;
+            const hit = this.apertureNetwork.hitTest(px, py);
             if (hit !== -1) {
-              this.audio.unlock();
-              this.apertureNetwork.strikeNode(hit, this.audio);
+              dragNodeIndex = hit;
+              dragStartX = dragLastX = px;
+              dragStartY = dragLastY = py;
+              dragMoved = false;
             }
           });
 
-          // Scroll wheel adjusts both iris apertures smoothly
+          window.addEventListener("pointermove", (e) => {
+            if (dragNodeIndex === -1) return;
+            const rect = this.canvas.getBoundingClientRect();
+            const px = e.clientX - rect.left;
+            const py = e.clientY - rect.top;
+            const dx = px - dragLastX;
+            const dy = py - dragLastY;
+            dragLastX = px;
+            dragLastY = py;
+
+            if (Math.hypot(px - dragStartX, py - dragStartY) > 6) {
+              dragMoved = true;
+            }
+            if (dragMoved) {
+              const node = this.apertureNetwork.nodes[dragNodeIndex];
+              this.apertureNetwork.setFocus(dragNodeIndex, node.targetFocus - dy * 0.008);
+              this.apertureNetwork.rotateNode(dragNodeIndex, dx * 0.02);
+              this.syncFocusSliders();
+            }
+          });
+
+          window.addEventListener("pointerup", () => {
+            if (dragNodeIndex !== -1 && !dragMoved) {
+              this.audio.unlock();
+              this.apertureNetwork.strikeNode(dragNodeIndex, this.audio);
+            }
+            dragNodeIndex = -1;
+          });
+
+          // Scroll wheel: open/close iris blades (hold Shift to rotate)
           this.canvas.addEventListener("wheel", (e) => {
             e.preventDefault();
-            const delta = e.deltaY < 0 ? 0.06 : -0.06;
-            this.apertureNetwork.adjustBoth(delta);
-            const aPct = Math.round(this.apertureNetwork.nodes[0].targetFocus * 100);
-            const bPct = Math.round(this.apertureNetwork.nodes[1].targetFocus * 100);
-            sliderA.value = String(aPct);
-            sliderB.value = String(bPct);
-            valA.textContent = `${aPct}%`;
-            valB.textContent = `${bPct}%`;
+            if (e.shiftKey) {
+              const rotDelta = e.deltaY < 0 ? -0.18 : 0.18;
+              this.apertureNetwork.rotateBoth(rotDelta);
+            } else {
+              const delta = e.deltaY < 0 ? 0.06 : -0.06;
+              this.apertureNetwork.adjustBoth(delta);
+              this.syncFocusSliders();
+            }
           }, { passive: false });
 
-          // Number keys 1 / 2 strike Node A / Node B directly
+          // Keyboard iris controls:
+          // - O / ] : open iris blades smoothly
+          // - C / [ : close iris blades smoothly
+          // - Q / E : rotate shutter blades CCW / CW
+          // - 1 / 2 : strike Node A / Node B
+          this.irisKeys = { open: false, close: false, rotLeft: false, rotRight: false };
           window.addEventListener("keydown", (e) => {
             if (e.key === "1") {
               this.audio.unlock();
@@ -1468,8 +1531,37 @@
             } else if (e.key === "2") {
               this.audio.unlock();
               this.apertureNetwork.strikeNode(1, this.audio);
+            } else if (e.key === "o" || e.key === "O" || e.key === "]") {
+              this.irisKeys.open = true;
+            } else if (e.key === "c" || e.key === "C" || e.key === "[") {
+              this.irisKeys.close = true;
+            } else if (e.key === "q" || e.key === "Q") {
+              this.irisKeys.rotLeft = true;
+            } else if (e.key === "e" || e.key === "E") {
+              this.irisKeys.rotRight = true;
             }
           });
+
+          window.addEventListener("keyup", (e) => {
+            if (e.key === "o" || e.key === "O" || e.key === "]") {
+              this.irisKeys.open = false;
+            } else if (e.key === "c" || e.key === "C" || e.key === "[") {
+              this.irisKeys.close = false;
+            } else if (e.key === "q" || e.key === "Q") {
+              this.irisKeys.rotLeft = false;
+            } else if (e.key === "e" || e.key === "E") {
+              this.irisKeys.rotRight = false;
+            }
+          });
+
+          this.syncFocusSliders = () => {
+            const aPct = Math.round(this.apertureNetwork.nodes[0].targetFocus * 100);
+            const bPct = Math.round(this.apertureNetwork.nodes[1].targetFocus * 100);
+            sliderA.value = String(aPct);
+            sliderB.value = String(bPct);
+            valA.textContent = `${aPct}%`;
+            valB.textContent = `${bPct}%`;
+          };
         }
 
         loadBestScore() {
@@ -1608,6 +1700,24 @@
 
           // Update playable explorer character with physics & screen bounds
           this.player.update(dt, this.input.keys, this.cm.width, this.cm.height);
+
+          // Apply held keyboard iris controls smoothly
+          if (this.irisKeys) {
+            if (this.irisKeys.open) {
+              this.apertureNetwork.adjustBoth(dt * 0.9);
+              this.syncFocusSliders();
+            }
+            if (this.irisKeys.close) {
+              this.apertureNetwork.adjustBoth(-dt * 0.9);
+              this.syncFocusSliders();
+            }
+            if (this.irisKeys.rotLeft) {
+              this.apertureNetwork.rotateBoth(-dt * 2.2);
+            }
+            if (this.irisKeys.rotRight) {
+              this.apertureNetwork.rotateBoth(dt * 2.2);
+            }
+          }
 
           // Update two-node mallet pitch aperture network
           this.apertureNetwork.update(
