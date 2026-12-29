@@ -386,6 +386,31 @@
       </div>
       <button class="btn" id="restartBtn" type="button">Play Again</button>
     </div>
+
+    <!-- Level 1 Victory Overlay -->
+    <div class="overlay hidden" id="victory-overlay">
+      <h2 class="title" style="font-size: clamp(28px, 5vw, 44px);">Level 1 Clear!</h2>
+      <p class="subtitle" style="margin-bottom: 18px;">First Resonance mastered. Ready for Level 2?</p>
+      <div class="score-summary">
+        <div class="stat-group">
+          <span class="stat-label">Score</span>
+          <span class="stat-value" id="win-score">0</span>
+        </div>
+        <div class="stat-group">
+          <span class="stat-label">Captures</span>
+          <span class="stat-value accent" id="win-captures">3 / 3</span>
+        </div>
+        <div class="stat-group">
+          <span class="stat-label">Light Left</span>
+          <span class="stat-value accent" id="win-light">0s</span>
+        </div>
+        <div class="stat-group">
+          <span class="stat-label">Combo</span>
+          <span class="stat-value" id="win-combo">x1</span>
+        </div>
+      </div>
+      <button class="btn" id="continueBtn" type="button">Continue to Level 2</button>
+    </div>
   </div>
 
   <script>
@@ -1708,6 +1733,7 @@
           this.hudLives = document.getElementById("hud-lives");
           this.menuOverlay = document.getElementById("menu-overlay");
           this.gameoverOverlay = document.getElementById("gameover-overlay");
+          this.victoryOverlay = document.getElementById("victory-overlay");
           this.endTitle = document.getElementById("end-title");
           this.endSubtitle = document.getElementById("end-subtitle");
           this.finalScore = document.getElementById("final-score");
@@ -1736,6 +1762,11 @@
           document.getElementById("restartBtn").addEventListener("click", () => {
             this.audio.unlock();
             this.start();
+          });
+
+          document.getElementById("continueBtn").addEventListener("click", () => {
+            this.audio.unlock();
+            this.startLevel(2);
           });
 
           this.audioToggle.addEventListener("click", () => {
@@ -1904,25 +1935,32 @@
         }
 
         start() {
+          this.startLevel(1);
+        }
+
+        startLevel(levelNum) {
+          const isLevel1 = levelNum === 1;
           this.state = GAME_STATE.PLAYING;
-          this.score = 0;
-          this.combo = 1;
-          this.level = 1;
+          if (isLevel1) {
+            this.score = 0;
+            this.combo = 1;
+          }
+          this.level = levelNum;
           this.captures = 0;
-          this.levelTarget = 3;
+          this.levelTarget = isLevel1 ? CONFIG.LEVEL_1.targetCount : 4;
           this.noiseLevel = 0.1;
           this.flashAlpha = 0;
           this.captureCooldown = 0;
           this.lives = CONFIG.MAX_LIVES;
-          this.activeDampeners = CONFIG.LEVEL_1.activeDampeners;
-          this.lightRemaining = CONFIG.LEVEL_1.lightDuration;
+          this.activeDampeners = !isLevel1;
+          this.lightRemaining = isLevel1 ? CONFIG.LEVEL_1.lightDuration : 55;
           this.elapsed = 0;
           this.spawnTimer = 0.5;
           this.notes = [];
           this.particles = [];
           this.shockwaves = [];
           this.popups = [];
-          this.silhouetteTarget = new SilhouetteTarget(1, 0);
+          this.silhouetteTarget = new SilhouetteTarget(levelNum, 0);
           this.barGlows.fill(0);
           this.centerPulse = 0.5;
           this.player.reset(
@@ -1932,6 +1970,7 @@
 
           this.menuOverlay.classList.add("hidden");
           this.gameoverOverlay.classList.add("hidden");
+          if (this.victoryOverlay) this.victoryOverlay.classList.add("hidden");
           this.updateHUD();
         }
 
@@ -1941,13 +1980,15 @@
             this.bestScore = this.score;
             this.saveBestScore(this.bestScore);
           }
-          if (this.endTitle) this.endTitle.textContent = "Level 1 Clear!";
-          if (this.endSubtitle) {
-            this.endSubtitle.textContent = `All ${this.levelTarget} silhouettes captured with ${Math.ceil(this.lightRemaining)}s of stage light remaining.`;
+          document.getElementById("win-score").textContent = String(this.score);
+          document.getElementById("win-captures").textContent = `${this.captures} / ${this.levelTarget}`;
+          document.getElementById("win-light").textContent = `${Math.ceil(this.lightRemaining)}s`;
+          document.getElementById("win-combo").textContent = `x${this.combo}`;
+          if (this.victoryOverlay) {
+            this.victoryOverlay.classList.remove("hidden");
+          } else {
+            this.gameoverOverlay.classList.remove("hidden");
           }
-          this.finalScore.textContent = String(this.score);
-          this.finalBest.textContent = String(this.bestScore);
-          this.gameoverOverlay.classList.remove("hidden");
         }
 
         endGame() {
