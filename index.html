@@ -283,6 +283,10 @@
           <span class="stat-value accent" id="hud-combo">x1</span>
         </div>
         <div class="stat-group" style="text-align: center;">
+          <span class="stat-label">Captures</span>
+          <span class="stat-value accent" id="hud-captures">0</span>
+        </div>
+        <div class="stat-group" style="text-align: center;">
           <span class="stat-label">Light</span>
           <span class="stat-value accent" id="hud-timer">45s</span>
         </div>
@@ -817,6 +821,15 @@
           this.drawAtmosphericMotes(ctx, game);
           this.drawCenterCore(ctx, centerX, centerY, ringRadius, game);
           this.drawLightFadeOverlay(ctx, width, height, game);
+          this.drawCameraFlash(ctx, width, height, game);
+        }
+
+        drawCameraFlash(ctx, w, h, game) {
+          if (!game.flashAlpha || game.flashAlpha <= 0.01) return;
+          ctx.save();
+          ctx.fillStyle = `rgba(255, 248, 232, ${game.flashAlpha.toFixed(3)})`;
+          ctx.fillRect(0, 0, w, h);
+          ctx.restore();
         }
 
         drawLightFadeOverlay(ctx, w, h, game) {
@@ -1536,6 +1549,9 @@
           this.score = 0;
           this.bestScore = this.loadBestScore();
           this.combo = 1;
+          this.captures = 0;
+          this.flashAlpha = 0;
+          this.captureCooldown = 0;
           this.lives = CONFIG.MAX_LIVES;
           this.lightRemaining = CONFIG.LIGHT_DURATION;
           this.elapsed = 0;
@@ -1577,6 +1593,7 @@
           // UI references
           this.hudScore = document.getElementById("hud-score");
           this.hudCombo = document.getElementById("hud-combo");
+          this.hudCaptures = document.getElementById("hud-captures");
           this.hudTimer = document.getElementById("hud-timer");
           this.hudLives = document.getElementById("hud-lives");
           this.menuOverlay = document.getElementById("menu-overlay");
@@ -1778,6 +1795,9 @@
           this.state = GAME_STATE.PLAYING;
           this.score = 0;
           this.combo = 1;
+          this.captures = 0;
+          this.flashAlpha = 0;
+          this.captureCooldown = 0;
           this.lives = CONFIG.MAX_LIVES;
           this.lightRemaining = CONFIG.LIGHT_DURATION;
           this.elapsed = 0;
@@ -1940,6 +1960,9 @@
         updateHUD() {
           this.hudScore.textContent = String(this.score);
           this.hudCombo.textContent = `x${this.combo}`;
+          if (this.hudCaptures) {
+            this.hudCaptures.textContent = String(this.captures);
+          }
           if (this.hudTimer) {
             const secs = Math.max(0, Math.ceil(this.lightRemaining));
             this.hudTimer.textContent = `${secs}s`;
@@ -1972,7 +1995,8 @@
             if (m.x > 1.02) m.x = -0.02;
           }
 
-          // Decay visual glows
+          // Decay camera flash & visual glows
+          this.flashAlpha = Math.max(0, this.flashAlpha - dt * 3.8);
           this.centerPulse = Math.max(0, this.centerPulse - dt * 2.5);
           for (let i = 0; i < CONFIG.BAR_COUNT; i++) {
             this.barGlows[i] = Math.max(0, this.barGlows[i] - dt * 2.8);
@@ -2037,8 +2061,13 @@
             this.cm.width
           );
 
-          // Update silhouette target focus alignment
-          if (this.silhouetteTarget) {
+          // Update silhouette target focus alignment & capture cooldown
+          if (this.captureCooldown > 0) {
+            this.captureCooldown = Math.max(0, this.captureCooldown - dt);
+            if (this.captureCooldown === 0 && !this.silhouetteTarget) {
+              this.silhouetteTarget = new SilhouetteTarget();
+            }
+          } else if (this.silhouetteTarget) {
             this.silhouetteTarget.appear = Math.min(1, this.silhouetteTarget.appear + dt * 2.5);
             const { bothMatched } = this.silhouetteTarget.getAlignment(this.apertureNetwork);
             if (bothMatched) {
@@ -2046,16 +2075,20 @@
               if (this.silhouetteTarget.lockProgress >= 1) {
                 const tx = this.cm.centerX;
                 const ty = this.cm.centerY - this.cm.ringRadius * 0.50;
+                this.captures += 1;
                 this.score += 100 * this.combo;
                 this.combo = Math.min(12, this.combo + 1);
                 this.lightRemaining = Math.min(CONFIG.LIGHT_DURATION, this.lightRemaining + 6);
                 this.centerPulse = 1;
+                this.flashAlpha = 0.85; // crisp camera flash
+                this.captureCooldown = 0.65; // short interaction cooldown
                 this.apertureNetwork.strikeBoth(this.audio);
-                this.spawnBurst(tx, ty, "#ffe2a8", 22);
-                this.spawnShockwave(tx, ty, "#ffe2a8", 110);
-                this.spawnPopup(tx, ty - 28, "ALIGNED! +100", "#ffe2a8", 18);
+                this.spawnBurst(tx, ty, "#ffe2a8", 24);
+                this.spawnBurst(tx, ty, "#ffffff", 12);
+                this.spawnShockwave(tx, ty, "#ffe2a8", 130);
+                this.spawnPopup(tx, ty - 28, "CAPTURED! +100", "#ffe2a8", 19);
+                this.silhouetteTarget = null; // remove captured target
                 this.updateHUD();
-                this.silhouetteTarget = new SilhouetteTarget();
               }
             } else {
               this.silhouetteTarget.lockProgress = Math.max(0, this.silhouetteTarget.lockProgress - dt * 1.4);
