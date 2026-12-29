@@ -886,6 +886,40 @@
       }
 
       /* =====================================================================
+       * 4E. ACOUSTIC DAMPENERS (Level 2+ Off-Beat Moving Hazards)
+       * =================================================================== */
+      class AcousticDampener {
+        constructor(angle, orbitFactor, angularSpeed, phaseOffset) {
+          this.angle = angle;
+          this.orbitFactor = orbitFactor;
+          this.angularSpeed = angularSpeed;
+          this.cycleTime = phaseOffset;
+          this.cycleDuration = 4.9; // 2.2s IDLE + 1.1s WARNING + 1.6s ACTIVE
+          this.state = "IDLE";
+          this.x = 0;
+          this.y = 0;
+          this.radius = 28;
+        }
+
+        update(dt, cx, cy, ringRadius) {
+          this.angle += this.angularSpeed * dt;
+          this.cycleTime = (this.cycleTime + dt) % this.cycleDuration;
+
+          if (this.cycleTime < 2.2) {
+            this.state = "IDLE";
+          } else if (this.cycleTime < 3.3) {
+            this.state = "WARNING";
+          } else {
+            this.state = "ACTIVE";
+          }
+
+          this.x = cx + Math.cos(this.angle) * (ringRadius * this.orbitFactor);
+          this.y = cy + Math.sin(this.angle) * (ringRadius * this.orbitFactor);
+          this.radius = Math.max(22, ringRadius * 0.14);
+        }
+      }
+
+      /* =====================================================================
        * 5. RENDERING SYSTEM (Layered Draw Pipeline)
        * =================================================================== */
       class Renderer {
@@ -910,6 +944,7 @@
           this.drawSilhouetteTarget(ctx, game.silhouetteTarget, game.apertureNetwork, centerX, centerY, ringRadius, game.ambientTime);
           this.drawApertureArc(ctx, centerX, centerY, ringRadius, game);
           this.drawNotes(ctx, centerX, centerY, ringRadius, game);
+          this.drawDampeners(ctx, game.dampeners, game.ambientTime);
           this.drawExplorer(ctx, game.player, game.ambientTime);
           this.drawShockwaves(ctx, game);
           this.drawParticles(ctx, game);
@@ -996,6 +1031,60 @@
             ctx.fillText(pop.text, pop.x, pop.y);
           }
           ctx.restore();
+        }
+
+        drawDampeners(ctx, dampeners, time) {
+          if (!dampeners || dampeners.length === 0) return;
+          for (const d of dampeners) {
+            ctx.save();
+            ctx.translate(d.x, d.y);
+            const pulse = 0.5 + 0.5 * Math.sin(time * (d.state === "WARNING" ? 16 : 8));
+
+            if (d.state === "ACTIVE") {
+              // Active crimson hazard zone
+              ctx.beginPath();
+              ctx.arc(0, 0, d.radius * 1.18, 0, Math.PI * 2);
+              ctx.fillStyle = `rgba(232, 106, 88, ${0.22 + pulse * 0.14})`;
+              ctx.fill();
+              ctx.strokeStyle = "#e86a58";
+              ctx.lineWidth = 2.5;
+              ctx.shadowColor = "#e86a58";
+              ctx.shadowBlur = 16;
+              ctx.stroke();
+              ctx.shadowBlur = 0;
+
+              ctx.fillStyle = "#ffe2a8";
+              ctx.font = "800 10px system-ui, sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillText("✕", 0, 4);
+            } else if (d.state === "WARNING") {
+              // Pulsing amber warning ring
+              ctx.beginPath();
+              ctx.arc(0, 0, d.radius * (1.0 + pulse * 0.15), 0, Math.PI * 2);
+              ctx.fillStyle = `rgba(245, 185, 99, ${0.14 + pulse * 0.16})`;
+              ctx.fill();
+              ctx.setLineDash([5, 5]);
+              ctx.strokeStyle = "#f5b963";
+              ctx.lineWidth = 2;
+              ctx.stroke();
+              ctx.setLineDash([]);
+
+              ctx.fillStyle = "#ffe2a8";
+              ctx.font = "800 13px system-ui, sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillText("!", 0, 5);
+            } else {
+              // Idle muted dampener disc
+              ctx.beginPath();
+              ctx.arc(0, 0, d.radius * 0.72, 0, Math.PI * 2);
+              ctx.fillStyle = "rgba(42, 32, 46, 0.55)";
+              ctx.fill();
+              ctx.strokeStyle = "rgba(155, 146, 168, 0.35)";
+              ctx.lineWidth = 1.5;
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
         }
 
         drawExplorer(ctx, player, time) {
@@ -1705,6 +1794,8 @@
           this.particles = [];
           this.shockwaves = [];
           this.popups = [];
+          this.dampeners = [];
+          this.dampenerHitCooldown = 0;
           this.barGlows = new Array(CONFIG.BAR_COUNT).fill(0);
           this.centerPulse = 0;
 
@@ -1953,6 +2044,13 @@
           this.captureCooldown = 0;
           this.lives = CONFIG.MAX_LIVES;
           this.activeDampeners = !isLevel1;
+          this.dampenerHitCooldown = 0;
+          this.dampeners = isLevel1
+            ? []
+            : [
+                new AcousticDampener(0.4, 0.62, 0.68, 0.0),
+                new AcousticDampener(Math.PI + 0.4, 0.72, -0.56, 2.3)
+              ];
           this.lightRemaining = isLevel1 ? CONFIG.LEVEL_1.lightDuration : 55;
           this.elapsed = 0;
           this.spawnTimer = 0.5;
@@ -2228,6 +2326,38 @@
             pop.y -= 36 * dt;
             pop.life -= dt * 1.4;
             if (pop.life <= 0) this.popups.splice(i, 1);
+          }
+
+          // Update moving off-beat acoustic dampeners & collision checks (Level 2+)
+          if (this.dampenerHitCooldown > 0) {
+            this.dampenerHitCooldown = Math.max(0, this.dampenerHitCooldown - dt);
+          }
+          if (this.activeDampeners && this.dampeners.length > 0) {
+            for (const d of this.dampeners) {
+              d.update(dt, this.cm.centerX, this.cm.centerY, this.cm.ringRadius);
+              if (d.state === "ACTIVE" && this.dampenerHitCooldown <= 0) {
+                const dist = Math.hypot(this.player.x - d.x, this.player.y - d.y);
+                if (dist < d.radius + CONFIG.PLAYER_RADIUS) {
+                  this.dampenerHitCooldown = 1.0;
+                  this.lives = Math.max(0, this.lives - 1);
+                  this.combo = 1;
+                  this.noiseLevel = 1.0;
+                  this.audio.playMiss();
+                  this.spawnShockwave(d.x, d.y, "#e86a58", 85);
+                  this.spawnPopup(this.player.x, this.player.y - 24, "DAMPENED!", "#e86a58", 16);
+                  // Gentle knockback away from dampener center
+                  const nx = (this.player.x - d.x) / (dist || 1);
+                  const ny = (this.player.y - d.y) / (dist || 1);
+                  this.player.vx += nx * 240;
+                  this.player.vy += ny * 240;
+                  this.updateHUD();
+                  if (this.lives <= 0) {
+                    this.endGame();
+                    return;
+                  }
+                }
+              }
+            }
           }
 
           // Update playable explorer character with physics & screen bounds
