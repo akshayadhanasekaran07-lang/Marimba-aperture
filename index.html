@@ -920,6 +920,83 @@
       }
 
       /* =====================================================================
+       * 4F. SOUND-SENSITIVE SENTRIES (Central Walkway Patrol System)
+       * =================================================================== */
+      class SoundSentry {
+        constructor(yOffsetFactor, speed, startDir = 1) {
+          this.yOffsetFactor = yOffsetFactor;
+          this.speed = speed;
+          this.dir = startDir; // +1 right, -1 left
+          this.normX = startDir > 0 ? -0.35 : 0.35; // -0.65 .. +0.65 relative to ringRadius
+          this.x = 0;
+          this.y = 0;
+          this.coneLength = 105;
+          this.coneHalfAngle = 0.42;
+          this.state = "PATROL"; // PATROL | TURN | ALERT
+          this.stateTimer = 0;
+          this.walkCycle = Math.random() * Math.PI * 2;
+        }
+
+        update(dt, cx, cy, ringRadius, player, noiseLevel) {
+          const minN = -0.68;
+          const maxN = 0.68;
+
+          this.walkCycle += dt * (this.state === "PATROL" ? 6.5 : 2.5);
+          this.coneLength = Math.max(80, ringRadius * 0.60);
+
+          if (this.state === "ALERT") {
+            this.stateTimer -= dt;
+            if (this.stateTimer <= 0) {
+              this.state = "PATROL";
+            }
+          } else if (this.state === "TURN") {
+            this.stateTimer -= dt;
+            if (this.stateTimer <= 0) {
+              this.dir *= -1;
+              this.state = "PATROL";
+            }
+          } else {
+            this.normX += (this.dir * this.speed * dt) / Math.max(120, ringRadius);
+            if (this.normX >= maxN) {
+              this.normX = maxN;
+              this.state = "TURN";
+              this.stateTimer = 0.45;
+            } else if (this.normX <= minN) {
+              this.normX = minN;
+              this.state = "TURN";
+              this.stateTimer = 0.45;
+            }
+          }
+
+          this.x = cx + this.normX * ringRadius;
+          this.y = cy + this.yOffsetFactor * ringRadius;
+
+          // React to loud sound (noise spike) & turn toward player
+          if (player && noiseLevel > 0.58) {
+            const dist = Math.hypot(player.x - this.x, player.y - this.y);
+            if (dist < this.coneLength * 1.45) {
+              this.dir = player.x >= this.x ? 1 : -1;
+              this.state = "ALERT";
+              this.stateTimer = 1.6;
+            }
+          }
+        }
+
+        isPlayerInCone(player) {
+          if (!player) return false;
+          const dx = player.x - this.x;
+          const dy = player.y - this.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > this.coneLength) return false;
+          const facingAngle = this.dir >= 0 ? 0 : Math.PI;
+          let diff = Math.atan2(dy, dx) - facingAngle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          return Math.abs(diff) <= this.coneHalfAngle;
+        }
+      }
+
+      /* =====================================================================
        * 5. RENDERING SYSTEM (Layered Draw Pipeline)
        * =================================================================== */
       class Renderer {
@@ -945,6 +1022,7 @@
           this.drawApertureArc(ctx, centerX, centerY, ringRadius, game);
           this.drawNotes(ctx, centerX, centerY, ringRadius, game);
           this.drawDampeners(ctx, game.dampeners, game.ambientTime);
+          this.drawSentries(ctx, game.sentries, game.ambientTime);
           this.drawExplorer(ctx, game.player, game.ambientTime);
           this.drawShockwaves(ctx, game);
           this.drawParticles(ctx, game);
@@ -1083,6 +1161,76 @@
               ctx.lineWidth = 1.5;
               ctx.stroke();
             }
+            ctx.restore();
+          }
+        }
+
+        drawSentries(ctx, sentries, time) {
+          if (!sentries || sentries.length === 0) return;
+          for (const s of sentries) {
+            const facingAngle = s.dir >= 0 ? 0 : Math.PI;
+            const bob = Math.sin(s.walkCycle * 2) * (s.state === "PATROL" ? 2.2 : 0.8);
+            const isAlert = s.state === "ALERT";
+
+            ctx.save();
+            ctx.translate(s.x, s.y);
+
+            // Acoustic detection cone
+            ctx.save();
+            ctx.rotate(facingAngle);
+            const coneGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, s.coneLength);
+            if (isAlert) {
+              coneGrad.addColorStop(0, "rgba(232, 106, 88, 0.36)");
+              coneGrad.addColorStop(1, "rgba(232, 106, 88, 0.0)");
+            } else {
+              coneGrad.addColorStop(0, "rgba(95, 168, 211, 0.24)");
+              coneGrad.addColorStop(1, "rgba(95, 168, 211, 0.0)");
+            }
+            ctx.fillStyle = coneGrad;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.arc(0, 0, s.coneLength, -s.coneHalfAngle, s.coneHalfAngle);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+
+            // Shadow
+            ctx.beginPath();
+            ctx.ellipse(0, 12, 10, 4, 0, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(8, 5, 12, 0.45)";
+            ctx.fill();
+
+            // Animated sentry body (brass acoustic lantern automaton)
+            ctx.fillStyle = isAlert ? "#e86a58" : "#4a5d6e";
+            ctx.strokeStyle = isAlert ? "#ffe2a8" : "#f5b963";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.roundRect(-8, -9 + bob, 16, 18, 5);
+            ctx.fill();
+            ctx.stroke();
+
+            // Glowing sensor eye facing patrol direction
+            ctx.beginPath();
+            ctx.arc(s.dir * 3.5, -2 + bob, 3.2, 0, Math.PI * 2);
+            ctx.fillStyle = isAlert ? "#fff8eb" : "#80d8ff";
+            ctx.shadowColor = isAlert ? "#e86a58" : "#5fa8d3";
+            ctx.shadowBlur = isAlert ? 12 : 7;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // Alert / Turn indicator badge
+            if (isAlert || s.state === "TURN") {
+              const pulse = 1 + Math.sin(time * 16) * 0.12;
+              ctx.save();
+              ctx.translate(0, -18 + bob);
+              ctx.scale(pulse, pulse);
+              ctx.font = "800 13px system-ui, sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillStyle = isAlert ? "#e86a58" : "#f5b963";
+              ctx.fillText(isAlert ? "!" : "⇄", 0, 0);
+              ctx.restore();
+            }
+
             ctx.restore();
           }
         }
@@ -1796,6 +1944,7 @@
           this.popups = [];
           this.dampeners = [];
           this.dampenerHitCooldown = 0;
+          this.sentries = [];
           this.barGlows = new Array(CONFIG.BAR_COUNT).fill(0);
           this.centerPulse = 0;
 
@@ -2050,6 +2199,12 @@
             : [
                 new AcousticDampener(0.4, 0.62, 0.68, 0.0),
                 new AcousticDampener(Math.PI + 0.4, 0.72, -0.56, 2.3)
+              ];
+          this.sentries = isLevel1
+            ? [new SoundSentry(0.18, 46, 1)]
+            : [
+                new SoundSentry(0.18, 58, 1),
+                new SoundSentry(-0.14, 52, -1)
               ];
           this.lightRemaining = isLevel1 ? CONFIG.LEVEL_1.lightDuration : 55;
           this.elapsed = 0;
@@ -2355,6 +2510,26 @@
                     this.endGame();
                     return;
                   }
+                }
+              }
+            }
+          }
+
+          // Update sound-sensitive sentries patrolling the central walkway
+          if (this.sentries && this.sentries.length > 0) {
+            for (const s of this.sentries) {
+              s.update(dt, this.cm.centerX, this.cm.centerY, this.cm.ringRadius, this.player, this.noiseLevel);
+              if (s.state === "ALERT" && s.isPlayerInCone(this.player) && this.dampenerHitCooldown <= 0) {
+                this.dampenerHitCooldown = 1.0;
+                this.lives = Math.max(0, this.lives - 1);
+                this.combo = 1;
+                this.audio.playMiss();
+                this.spawnShockwave(s.x, s.y, "#e86a58", 90);
+                this.spawnPopup(this.player.x, this.player.y - 24, "HEARD!", "#e86a58", 16);
+                this.updateHUD();
+                if (this.lives <= 0) {
+                  this.endGame();
+                  return;
                 }
               }
             }
