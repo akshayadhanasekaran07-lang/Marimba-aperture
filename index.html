@@ -206,6 +206,65 @@
     #audio-toggle:hover {
       background: rgba(255, 255, 255, 0.14);
     }
+
+    /* Compact Aperture Network Focus Controls */
+    #focus-controls {
+      position: absolute;
+      bottom: 18px;
+      left: 22px;
+      pointer-events: auto;
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      padding: 8px 14px;
+      border-radius: 14px;
+      background: rgba(20, 14, 24, 0.68);
+      border: 1px solid rgba(245, 185, 99, 0.28);
+      backdrop-filter: blur(6px);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .focus-slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 96px;
+    }
+
+    .focus-slider-header {
+      display: flex;
+      justify-content: space-between;
+      text-transform: uppercase;
+      color: var(--text-primary);
+      font-size: 10px;
+    }
+
+    .focus-slider-group input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent-gold);
+      cursor: pointer;
+      height: 4px;
+    }
+
+    .strike-btn {
+      background: rgba(245, 185, 99, 0.16);
+      border: 1px solid rgba(245, 185, 99, 0.45);
+      color: var(--accent-gold);
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .strike-btn:hover {
+      background: rgba(245, 185, 99, 0.30);
+    }
   </style>
 </head>
 <body>
@@ -227,6 +286,23 @@
           <span class="stat-label">Resonance</span>
           <div class="lives" id="hud-lives"></div>
         </div>
+      </div>
+      <div id="focus-controls">
+        <div class="focus-slider-group">
+          <div class="focus-slider-header">
+            <span>Node A (Low)</span>
+            <span id="node-a-val">60%</span>
+          </div>
+          <input id="node-a-slider" type="range" min="15" max="100" value="60" aria-label="Node A Iris Focus" />
+        </div>
+        <div class="focus-slider-group">
+          <div class="focus-slider-header">
+            <span>Node B (High)</span>
+            <span id="node-b-val">60%</span>
+          </div>
+          <input id="node-b-slider" type="range" min="15" max="100" value="60" aria-label="Node B Iris Focus" />
+        </div>
+        <button id="strike-nodes-btn" class="strike-btn" type="button">Pulse</button>
       </div>
       <button id="audio-toggle" type="button">Sound: ON</button>
     </div>
@@ -547,6 +623,109 @@
       }
 
       /* =====================================================================
+       * 4C. TWO-NODE MALLET PITCH APERTURE NETWORK (Iris Shutter System)
+       * =================================================================== */
+      class ApertureNode {
+        constructor(id, label, side, color, minNoteIdx, maxNoteIdx) {
+          this.id = id;
+          this.label = label;
+          this.side = side; // -1 = left, +1 = right
+          this.color = color;
+          this.minNoteIdx = minNoteIdx;
+          this.maxNoteIdx = maxNoteIdx;
+          this.targetFocus = 0.6; // 0.15 (closed iris) -> 1.0 (open iris)
+          this.focus = 0.6;
+          this.pulse = 0;
+          this.bladeCount = 8;
+          this.x = 0;
+          this.y = 0;
+          this.radius = 44;
+        }
+
+        getNoteIndex() {
+          const span = this.maxNoteIdx - this.minNoteIdx;
+          return this.minNoteIdx + Math.round(this.focus * span);
+        }
+
+        getPitchLabel() {
+          const names = ["C4", "D4", "E4", "G4", "A4", "C5", "D5", "E5"];
+          return names[this.getNoteIndex() % names.length];
+        }
+
+        triggerPulse() {
+          this.pulse = 1;
+        }
+
+        update(dt, cx, cy, ringRadius, width) {
+          const offset = Math.min(ringRadius * 1.18, width * 0.31);
+          this.x = cx + this.side * offset;
+          this.y = cy;
+          this.radius = Math.max(30, Math.min(48, ringRadius * 0.25));
+
+          // Smooth iris aperture blade interpolation
+          this.focus += (this.targetFocus - this.focus) * Math.min(1, dt * 10);
+          this.pulse = Math.max(0, this.pulse - dt * 2.2);
+        }
+      }
+
+      class ApertureNetwork {
+        constructor() {
+          this.nodes = [
+            new ApertureNode("A", "NODE A", -1, "#f5b963", 0, 3),
+            new ApertureNode("B", "NODE B", 1, "#5fa8d3", 4, 7)
+          ];
+          this.bridgeWave = 0;
+        }
+
+        setFocus(index, normalized) {
+          const node = this.nodes[index];
+          if (!node) return;
+          node.targetFocus = Math.max(0.15, Math.min(1.0, normalized));
+        }
+
+        adjustBoth(delta) {
+          for (const node of this.nodes) {
+            node.targetFocus = Math.max(0.15, Math.min(1.0, node.targetFocus + delta));
+          }
+        }
+
+        strikeNode(index, audio) {
+          const node = this.nodes[index];
+          if (!node) return;
+          node.triggerPulse();
+          this.bridgeWave = 1;
+          if (audio) audio.playNote(node.getNoteIndex(), 0.9);
+        }
+
+        strikeBoth(audio) {
+          this.nodes[0].triggerPulse();
+          this.nodes[1].triggerPulse();
+          this.bridgeWave = 1;
+          if (audio) {
+            audio.playNote(this.nodes[0].getNoteIndex(), 0.75);
+            audio.playNote(this.nodes[1].getNoteIndex(), 0.75);
+          }
+        }
+
+        hitTest(x, y) {
+          for (let i = 0; i < this.nodes.length; i++) {
+            const n = this.nodes[i];
+            if (Math.hypot(x - n.x, y - n.y) <= n.radius + 10) {
+              return i;
+            }
+          }
+          return -1;
+        }
+
+        update(dt, cx, cy, ringRadius, width) {
+          for (const node of this.nodes) {
+            node.update(dt, cx, cy, ringRadius, width);
+          }
+          this.bridgeWave = Math.max(0, this.bridgeWave - dt * 1.8);
+        }
+      }
+
+      /* =====================================================================
        * 5. RENDERING SYSTEM (Layered Draw Pipeline)
        * =================================================================== */
       class Renderer {
@@ -567,6 +746,7 @@
           this.drawGuideTracks(ctx, centerX, centerY, ringRadius);
           this.drawMarimbaStructure(ctx, centerX, centerY, ringRadius);
           this.drawMarimbaBars(ctx, centerX, centerY, ringRadius, game);
+          this.drawApertureNetwork(ctx, game.apertureNetwork, game.ambientTime);
           this.drawApertureArc(ctx, centerX, centerY, ringRadius, game);
           this.drawNotes(ctx, centerX, centerY, ringRadius, game);
           this.drawExplorer(ctx, game.player, game.ambientTime);
@@ -924,6 +1104,117 @@
           ctx.restore();
         }
 
+        drawApertureNetwork(ctx, network, time) {
+          if (!network) return;
+          const [a, b] = network.nodes;
+
+          // Harmonic bridge connecting Node A and Node B
+          ctx.save();
+          const bridgeGrad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+          bridgeGrad.addColorStop(0, "rgba(245, 185, 99, 0.38)");
+          bridgeGrad.addColorStop(0.5, `rgba(255, 232, 180, ${0.18 + network.bridgeWave * 0.55})`);
+          bridgeGrad.addColorStop(1, "rgba(95, 168, 211, 0.38)");
+
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          const waveAmp = 4 + network.bridgeWave * 16;
+          const steps = 28;
+          for (let i = 1; i <= steps; i++) {
+            const t = i / steps;
+            const px = a.x + (b.x - a.x) * t;
+            const env = Math.sin(t * Math.PI);
+            const py = a.y + Math.sin(t * 10 - time * 6) * waveAmp * env;
+            ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = bridgeGrad;
+          ctx.lineWidth = 2 + network.bridgeWave * 2.5;
+          ctx.stroke();
+          ctx.restore();
+
+          // Draw each circular iris shutter node
+          for (const node of network.nodes) {
+            this.drawIrisNode(ctx, node, time);
+          }
+        }
+
+        drawIrisNode(ctx, node, time) {
+          const { x, y, radius, focus, pulse, color, bladeCount } = node;
+          const holeRadius = radius * (0.12 + focus * 0.62);
+
+          ctx.save();
+          ctx.translate(x, y);
+
+          // Outer machined brass bezel
+          ctx.beginPath();
+          ctx.arc(0, 0, radius + 6, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(22, 15, 24, 0.9)";
+          ctx.fill();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2.5 + pulse * 2.5;
+          if (pulse > 0.05) {
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 18 * pulse;
+          }
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+
+          // Tick marks around bezel
+          ctx.strokeStyle = "rgba(255, 232, 180, 0.38)";
+          ctx.lineWidth = 1.2;
+          for (let i = 0; i < 12; i++) {
+            const ang = (i / 12) * Math.PI * 2 + time * 0.08 * node.side;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ang) * (radius + 1), Math.sin(ang) * (radius + 1));
+            ctx.lineTo(Math.cos(ang) * (radius + 6), Math.sin(ang) * (radius + 6));
+            ctx.stroke();
+          }
+
+          // Clip inner circular aperture well
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(0, 0, radius, 0, Math.PI * 2);
+          ctx.clip();
+
+          // Glowing pitch core behind the blades
+          const coreGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, radius);
+          coreGrad.addColorStop(0, "#fff8eb");
+          coreGrad.addColorStop(0.38, color);
+          coreGrad.addColorStop(1, "#18111c");
+          ctx.fillStyle = coreGrad;
+          ctx.globalAlpha = 0.72 + pulse * 0.28;
+          ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+          ctx.globalAlpha = 1;
+
+          // Adjustable overlapping iris shutter blades
+          const bladeAngle = (Math.PI * 2) / bladeCount;
+          const twist = (1 - focus) * 0.68; // blades pivot inward as focus closes
+          for (let i = 0; i < bladeCount; i++) {
+            const a = i * bladeAngle + twist;
+            ctx.save();
+            ctx.rotate(a);
+            ctx.beginPath();
+            ctx.moveTo(holeRadius, -radius * 0.14);
+            ctx.lineTo(radius * 1.15, -radius * 0.55);
+            ctx.lineTo(radius * 1.15, radius * 0.52);
+            ctx.lineTo(holeRadius, radius * 0.16);
+            ctx.closePath();
+            ctx.fillStyle = i % 2 === 0 ? "#2c2026" : "#3a292b";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(245, 185, 99, 0.35)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.restore();
+
+          // Pitch & Iris readout label below node
+          ctx.fillStyle = "rgba(247, 243, 235, 0.85)";
+          ctx.font = "700 11px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(`${node.getPitchLabel()} • ${Math.round(focus * 100)}%`, 0, radius + 20);
+          ctx.restore();
+        }
+
         drawGuideTracks(ctx, cx, cy, r) {
           ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
           ctx.lineWidth = 1;
@@ -1079,6 +1370,9 @@
             this.cm.centerY + this.cm.ringRadius * 0.52
           );
 
+          // Two-node mallet pitch aperture network
+          this.apertureNetwork = new ApertureNetwork();
+
           // UI references
           this.hudScore = document.getElementById("hud-score");
           this.hudCombo = document.getElementById("hud-combo");
@@ -1118,6 +1412,63 @@
             const next = !this.audio.enabled;
             this.audio.setEnabled(next);
             this.audioToggle.textContent = next ? "Sound: ON" : "Sound: OFF";
+          });
+
+          // Interactive Aperture Network focus sliders & pulse button
+          const sliderA = document.getElementById("node-a-slider");
+          const sliderB = document.getElementById("node-b-slider");
+          const valA = document.getElementById("node-a-val");
+          const valB = document.getElementById("node-b-val");
+
+          sliderA.addEventListener("input", () => {
+            const v = Number(sliderA.value);
+            valA.textContent = `${v}%`;
+            this.apertureNetwork.setFocus(0, v / 100);
+          });
+
+          sliderB.addEventListener("input", () => {
+            const v = Number(sliderB.value);
+            valB.textContent = `${v}%`;
+            this.apertureNetwork.setFocus(1, v / 100);
+          });
+
+          document.getElementById("strike-nodes-btn").addEventListener("click", () => {
+            this.audio.unlock();
+            this.apertureNetwork.strikeBoth(this.audio);
+          });
+
+          // Click directly on a circular aperture node to strike it
+          this.canvas.addEventListener("pointerdown", (e) => {
+            const rect = this.canvas.getBoundingClientRect();
+            const hit = this.apertureNetwork.hitTest(e.clientX - rect.left, e.clientY - rect.top);
+            if (hit !== -1) {
+              this.audio.unlock();
+              this.apertureNetwork.strikeNode(hit, this.audio);
+            }
+          });
+
+          // Scroll wheel adjusts both iris apertures smoothly
+          this.canvas.addEventListener("wheel", (e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.06 : -0.06;
+            this.apertureNetwork.adjustBoth(delta);
+            const aPct = Math.round(this.apertureNetwork.nodes[0].targetFocus * 100);
+            const bPct = Math.round(this.apertureNetwork.nodes[1].targetFocus * 100);
+            sliderA.value = String(aPct);
+            sliderB.value = String(bPct);
+            valA.textContent = `${aPct}%`;
+            valB.textContent = `${bPct}%`;
+          }, { passive: false });
+
+          // Number keys 1 / 2 strike Node A / Node B directly
+          window.addEventListener("keydown", (e) => {
+            if (e.key === "1") {
+              this.audio.unlock();
+              this.apertureNetwork.strikeNode(0, this.audio);
+            } else if (e.key === "2") {
+              this.audio.unlock();
+              this.apertureNetwork.strikeNode(1, this.audio);
+            }
           });
         }
 
@@ -1257,6 +1608,15 @@
 
           // Update playable explorer character with physics & screen bounds
           this.player.update(dt, this.input.keys, this.cm.width, this.cm.height);
+
+          // Update two-node mallet pitch aperture network
+          this.apertureNetwork.update(
+            dt,
+            this.cm.centerX,
+            this.cm.centerY,
+            this.cm.ringRadius,
+            this.cm.width
+          );
 
           // Keyboard rotation updates target angle
           if (this.input.keys.left) {
