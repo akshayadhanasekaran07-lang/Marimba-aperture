@@ -466,35 +466,255 @@
 
           ctx.clearRect(0, 0, width, height);
 
-          this.drawBackground(ctx, centerX, centerY, ringRadius, game);
+          this.drawBackdrop(ctx, width, height, centerX, centerY, ringRadius, game);
+          this.drawAmphitheaterTiers(ctx, centerX, centerY, ringRadius);
+          this.drawStageLights(ctx, width, height, centerX, centerY, ringRadius, game);
+          this.drawDecorativePillars(ctx, width, height, centerX, centerY, ringRadius);
+          this.drawWoodenPlatform(ctx, centerX, centerY, ringRadius, game);
           this.drawGuideTracks(ctx, centerX, centerY, ringRadius);
+          this.drawMarimbaStructure(ctx, centerX, centerY, ringRadius);
           this.drawMarimbaBars(ctx, centerX, centerY, ringRadius, game);
           this.drawApertureArc(ctx, centerX, centerY, ringRadius, game);
           this.drawNotes(ctx, centerX, centerY, ringRadius, game);
           this.drawParticles(ctx, game);
+          this.drawAtmosphericMotes(ctx, game);
           this.drawCenterCore(ctx, centerX, centerY, ringRadius, game);
         }
 
-        drawBackground(ctx, cx, cy, r, game) {
-          // Subtle radial ambient glow reacting to recent hits
+        drawBackdrop(ctx, w, h, cx, cy, r, game) {
+          // Warm concert-hall twilight gradient
+          const bg = ctx.createRadialGradient(cx, cy * 0.88, r * 0.1, cx, cy, Math.max(w, h) * 0.78);
+          bg.addColorStop(0, "#2b1f2e");
+          bg.addColorStop(0.42, "#1c1524");
+          bg.addColorStop(0.78, "#120e18");
+          bg.addColorStop(1, "#09070d");
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, w, h);
+
+          // Subtle reactive ambient glow around the aperture
           const pulse = game.centerPulse;
-          const grad = ctx.createRadialGradient(cx, cy, r * 0.05, cx, cy, r * 1.9);
-          grad.addColorStop(0, `rgba(245, 185, 99, ${0.06 + pulse * 0.14})`);
-          grad.addColorStop(0.5, "rgba(42, 31, 56, 0.25)");
-          grad.addColorStop(1, "rgba(15, 13, 20, 0)");
-          ctx.fillStyle = grad;
+          const glow = ctx.createRadialGradient(cx, cy, r * 0.05, cx, cy, r * 1.9);
+          glow.addColorStop(0, `rgba(245, 185, 99, ${0.10 + pulse * 0.16})`);
+          glow.addColorStop(0.55, `rgba(232, 106, 88, ${0.04 + pulse * 0.06})`);
+          glow.addColorStop(1, "rgba(15, 13, 20, 0)");
+          ctx.fillStyle = glow;
           ctx.beginPath();
           ctx.arc(cx, cy, r * 1.9, 0, Math.PI * 2);
           ctx.fill();
+        }
 
-          // Concentric acoustic ripple rings
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
-          ctx.lineWidth = 1;
-          for (const factor of [0.35, 0.65, 1.0, 1.28]) {
+        drawAmphitheaterTiers(ctx, cx, cy, r) {
+          // Concentric curved acoustic amphitheater tiers
+          const tiers = [1.46, 1.72, 2.02, 2.36];
+          ctx.save();
+          for (let i = tiers.length - 1; i >= 0; i--) {
+            const tr = r * tiers[i];
             ctx.beginPath();
-            ctx.arc(cx, cy, r * factor, 0, Math.PI * 2);
+            ctx.arc(cx, cy, tr, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(92, 58, 42, ${0.18 - i * 0.03})`;
+            ctx.lineWidth = r * 0.11;
+            ctx.stroke();
+
+            // Thin brass terrace edge
+            ctx.beginPath();
+            ctx.arc(cx, cy, tr - r * 0.055, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(245, 185, 99, ${0.10 - i * 0.018})`;
+            ctx.lineWidth = 1.5;
             ctx.stroke();
           }
+
+          // Subtle radial aisles
+          ctx.strokeStyle = "rgba(10, 7, 14, 0.35)";
+          ctx.lineWidth = 10;
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(a) * (r * 1.32), cy + Math.sin(a) * (r * 1.32));
+            ctx.lineTo(cx + Math.cos(a) * (r * 2.55), cy + Math.sin(a) * (r * 2.55));
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        drawStageLights(ctx, w, h, cx, cy, r, game) {
+          // Volumetric sweeping spotlight cones from upper corners
+          const t = game.ambientTime;
+          const sway = Math.sin(t * 0.35) * r * 0.18;
+          const beams = [
+            { x: w * 0.16, y: -20, tx: cx - r * 0.25 + sway, ty: cy + r * 0.15, color: "245, 195, 115" },
+            { x: w * 0.84, y: -20, tx: cx + r * 0.25 - sway, ty: cy + r * 0.15, color: "238, 130, 98" },
+            { x: cx, y: -30, tx: cx, ty: cy, color: "255, 224, 168" }
+          ];
+
+          ctx.save();
+          ctx.globalCompositeOperation = "screen";
+          for (const b of beams) {
+            const dx = b.tx - b.x;
+            const dy = b.ty - b.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const nx = -dy / len;
+            const ny = dx / len;
+            const spread = r * 0.62;
+
+            const grad = ctx.createLinearGradient(b.x, b.y, b.tx, b.ty);
+            grad.addColorStop(0, `rgba(${b.color}, ${0.13 + game.centerPulse * 0.05})`);
+            grad.addColorStop(0.65, `rgba(${b.color}, 0.04)`);
+            grad.addColorStop(1, `rgba(${b.color}, 0)`);
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(b.x - nx * 10, b.y - ny * 10);
+            ctx.lineTo(b.x + nx * 10, b.y + ny * 10);
+            ctx.lineTo(b.tx + nx * spread, b.ty + ny * spread);
+            ctx.lineTo(b.tx - nx * spread, b.ty - ny * spread);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        drawDecorativePillars(ctx, w, h, cx, cy, r) {
+          // Flanking fluted wooden/stone pillars on left & right of the amphitheater
+          const pillarOffset = Math.max(r * 1.48, w * 0.38);
+          const pillarW = Math.max(26, Math.min(48, w * 0.038));
+          const positions = [cx - pillarOffset, cx + pillarOffset];
+
+          for (const px of positions) {
+            if (px < -pillarW || px > w + pillarW) continue;
+            const left = px - pillarW * 0.5;
+
+            ctx.save();
+            // Main shaft gradient
+            const shaft = ctx.createLinearGradient(left, 0, left + pillarW, 0);
+            shaft.addColorStop(0, "#1c1315");
+            shaft.addColorStop(0.32, "#4a3126");
+            shaft.addColorStop(0.55, "#6b4735");
+            shaft.addColorStop(0.85, "#2b1d19");
+            shaft.addColorStop(1, "#140e10");
+            ctx.fillStyle = shaft;
+            ctx.fillRect(left, 0, pillarW, h);
+
+            // Subtle vertical flutes
+            ctx.strokeStyle = "rgba(15, 10, 12, 0.42)";
+            ctx.lineWidth = 1.5;
+            for (let f = 1; f <= 3; f++) {
+              const fx = left + (pillarW / 4) * f;
+              ctx.beginPath();
+              ctx.moveTo(fx, 0);
+              ctx.lineTo(fx, h);
+              ctx.stroke();
+            }
+
+            // Gold decorative bands
+            ctx.fillStyle = "rgba(245, 185, 99, 0.55)";
+            for (const bandY of [h * 0.14, h * 0.5, h * 0.86]) {
+              ctx.fillRect(left - 4, bandY - 4, pillarW + 8, 8);
+              ctx.fillStyle = "rgba(255, 232, 180, 0.35)";
+              ctx.fillRect(left - 4, bandY - 4, pillarW + 8, 2);
+              ctx.fillStyle = "rgba(245, 185, 99, 0.55)";
+            }
+
+            // Soft rim light facing stage center
+            const innerX = px < cx ? left + pillarW : left;
+            ctx.strokeStyle = "rgba(255, 214, 140, 0.35)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(innerX, 0);
+            ctx.lineTo(innerX, h);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        drawWoodenPlatform(ctx, cx, cy, r, game) {
+          // Outer stepped wooden deck
+          ctx.save();
+          const outerR = r * 1.24;
+          const deckGrad = ctx.createRadialGradient(cx, cy, r * 0.12, cx, cy, outerR);
+          deckGrad.addColorStop(0, "#3b261d");
+          deckGrad.addColorStop(0.58, "#2c1b15");
+          deckGrad.addColorStop(0.88, "#1f1310");
+          deckGrad.addColorStop(1, "#140c0b");
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+          ctx.fillStyle = deckGrad;
+          ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+          ctx.shadowBlur = 32;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+
+          // Subtle concentric wood-grain rings
+          ctx.strokeStyle = "rgba(180, 120, 75, 0.08)";
+          ctx.lineWidth = 1;
+          for (let f = 0.25; f < 1.22; f += 0.12) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, r * f, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // Brass platform trim ring
+          ctx.beginPath();
+          ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(245, 185, 99, ${0.38 + game.centerPulse * 0.2})`;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          // Inner recessed aperture well
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * 0.88, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(14, 10, 16, 0.55)";
+          ctx.fill();
+          ctx.strokeStyle = "rgba(245, 185, 99, 0.18)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        drawMarimbaStructure(ctx, cx, cy, r) {
+          // Wooden resonator supports and frame rails beneath each marimba bar
+          const arcSpan = (Math.PI * 2) / CONFIG.BAR_COUNT;
+          ctx.save();
+          for (let i = 0; i < CONFIG.BAR_COUNT; i++) {
+            const angle = i * arcSpan;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+
+            // Resonator tube shadow protruding slightly outward
+            ctx.beginPath();
+            ctx.moveTo(cx + cos * (r * 0.90), cy + sin * (r * 0.90));
+            ctx.lineTo(cx + cos * (r * 1.15), cy + sin * (r * 1.15));
+            ctx.strokeStyle = "rgba(18, 11, 10, 0.72)";
+            ctx.lineWidth = 16;
+            ctx.lineCap = "round";
+            ctx.stroke();
+
+            // Brass resonator cap accent
+            ctx.beginPath();
+            ctx.arc(cx + cos * (r * 1.11), cy + sin * (r * 1.11), 4, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(245, 185, 99, 0.35)";
+            ctx.fill();
+          }
+
+          // Connecting wooden rail beneath the bars
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(74, 46, 33, 0.85)";
+          ctx.lineWidth = 18;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        drawAtmosphericMotes(ctx, game) {
+          ctx.save();
+          for (const m of game.motes) {
+            ctx.globalAlpha = m.alpha * (0.65 + 0.35 * Math.sin(game.ambientTime * 1.5 + m.phase));
+            ctx.beginPath();
+            ctx.arc(m.x * this.cm.width, m.y * this.cm.height, m.size, 0, Math.PI * 2);
+            ctx.fillStyle = "#ffdca0";
+            ctx.fill();
+          }
+          ctx.restore();
         }
 
         drawGuideTracks(ctx, cx, cy, r) {
@@ -625,7 +845,19 @@
           this.combo = 1;
           this.lives = CONFIG.MAX_LIVES;
           this.elapsed = 0;
+          this.ambientTime = 0;
           this.spawnTimer = 0.6;
+
+          // Atmospheric floating dust motes (normalized coords)
+          this.motes = Array.from({ length: 28 }, () => ({
+            x: Math.random(),
+            y: Math.random(),
+            vx: (Math.random() - 0.5) * 0.012,
+            vy: -0.008 - Math.random() * 0.014,
+            size: 1 + Math.random() * 2.2,
+            alpha: 0.18 + Math.random() * 0.38,
+            phase: Math.random() * Math.PI * 2
+          }));
 
           this.apertureAngle = -Math.PI / 2;
           this.targetAngle = this.apertureAngle;
@@ -773,6 +1005,20 @@
         }
 
         update(dt) {
+          this.ambientTime += dt;
+
+          // Drift atmospheric dust motes
+          for (const m of this.motes) {
+            m.x += m.vx * dt;
+            m.y += m.vy * dt;
+            if (m.y < -0.02) {
+              m.y = 1.02;
+              m.x = Math.random();
+            }
+            if (m.x < -0.02) m.x = 1.02;
+            if (m.x > 1.02) m.x = -0.02;
+          }
+
           // Decay visual glows
           this.centerPulse = Math.max(0, this.centerPulse - dt * 2.5);
           for (let i = 0; i < CONFIG.BAR_COUNT; i++) {
