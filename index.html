@@ -280,6 +280,10 @@
         MAX_NOTE_SPEED: 0.92,
         APERTURE_HALF_ARC: Math.PI / 8 + 0.08, // half-width of catch window (radians)
         KEYBOARD_ROTATE_SPEED: 4.2,  // rad/s
+        PLAYER_MAX_SPEED: 290,       // px/s
+        PLAYER_ACCEL: 1900,          // px/s^2
+        PLAYER_FRICTION: 10.5,       // damping factor
+        PLAYER_RADIUS: 18,           // collision / boundary margin
         MAX_DT: 0.05                 // clamp delta time to avoid tab-switch spikes
       };
 
@@ -413,7 +417,7 @@
         constructor(canvasManager, onAngleTarget) {
           this.cm = canvasManager;
           this.onAngleTarget = onAngleTarget;
-          this.keys = { left: false, right: false };
+          this.keys = { up: false, down: false, left: false, right: false };
 
           this.handlePointer = this.handlePointer.bind(this);
           this.handleKeyDown = this.handleKeyDown.bind(this);
@@ -441,6 +445,10 @@
             this.keys.left = true;
           } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
             this.keys.right = true;
+          } else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+            this.keys.up = true;
+          } else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
+            this.keys.down = true;
           }
         }
 
@@ -449,7 +457,92 @@
             this.keys.left = false;
           } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
             this.keys.right = false;
+          } else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+            this.keys.up = false;
+          } else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
+            this.keys.down = false;
           }
+        }
+      }
+
+      /* =====================================================================
+       * 4B. PLAYABLE EXPLORER CHARACTER (Physics + Animation State)
+       * =================================================================== */
+      class Player {
+        constructor(x, y) {
+          this.x = x;
+          this.y = y;
+          this.vx = 0;
+          this.vy = 0;
+          this.facingX = 1;
+          this.facingAngle = 0;
+          this.walkCycle = 0;
+          this.speedRatio = 0;
+        }
+
+        reset(x, y) {
+          this.x = x;
+          this.y = y;
+          this.vx = 0;
+          this.vy = 0;
+          this.walkCycle = 0;
+          this.speedRatio = 0;
+        }
+
+        update(dt, keys, width, height) {
+          // Input vector
+          let ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+          let iy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+
+          // Normalize diagonal movement
+          const len = Math.hypot(ix, iy);
+          if (len > 0) {
+            ix /= len;
+            iy /= len;
+            this.vx += ix * CONFIG.PLAYER_ACCEL * dt;
+            this.vy += iy * CONFIG.PLAYER_ACCEL * dt;
+            this.facingAngle = Math.atan2(iy, ix);
+            if (Math.abs(ix) > 0.05) this.facingX = ix >= 0 ? 1 : -1;
+          } else {
+            // Smooth friction damping when no input
+            const damp = Math.exp(-CONFIG.PLAYER_FRICTION * dt);
+            this.vx *= damp;
+            this.vy *= damp;
+          }
+
+          // Clamp to max speed
+          const speed = Math.hypot(this.vx, this.vy);
+          if (speed > CONFIG.PLAYER_MAX_SPEED) {
+            const scale = CONFIG.PLAYER_MAX_SPEED / speed;
+            this.vx *= scale;
+            this.vy *= scale;
+          }
+
+          // Integrate position
+          this.x += this.vx * dt;
+          this.y += this.vy * dt;
+
+          // Screen boundary clamping
+          const m = CONFIG.PLAYER_RADIUS + 8;
+          if (this.x < m) {
+            this.x = m;
+            this.vx = Math.max(0, this.vx);
+          } else if (this.x > width - m) {
+            this.x = width - m;
+            this.vx = Math.min(0, this.vx);
+          }
+
+          if (this.y < m) {
+            this.y = m;
+            this.vy = Math.max(0, this.vy);
+          } else if (this.y > height - m) {
+            this.y = height - m;
+            this.vy = Math.min(0, this.vy);
+          }
+
+          // Animation state
+          this.speedRatio = Math.min(1, Math.hypot(this.vx, this.vy) / CONFIG.PLAYER_MAX_SPEED);
+          this.walkCycle += dt * (2.5 + this.speedRatio * 10.5);
         }
       }
 
@@ -476,9 +569,123 @@
           this.drawMarimbaBars(ctx, centerX, centerY, ringRadius, game);
           this.drawApertureArc(ctx, centerX, centerY, ringRadius, game);
           this.drawNotes(ctx, centerX, centerY, ringRadius, game);
+          this.drawExplorer(ctx, game.player, game.ambientTime);
           this.drawParticles(ctx, game);
           this.drawAtmosphericMotes(ctx, game);
           this.drawCenterCore(ctx, centerX, centerY, ringRadius, game);
+        }
+
+        drawExplorer(ctx, player, time) {
+          if (!player) return;
+          const { x, y, walkCycle, speedRatio, facingX } = player;
+          const bob = Math.sin(walkCycle * 2) * (1.2 + speedRatio * 3.0);
+          const stride = Math.sin(walkCycle) * speedRatio * 6.5;
+          const breathe = Math.sin(time * 3.2) * (1 - speedRatio) * 1.2;
+
+          ctx.save();
+          ctx.translate(x, y);
+
+          // Ground shadow
+          ctx.beginPath();
+          ctx.ellipse(0, 15, 13 + speedRatio * 2, 5.5, 0, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(8, 5, 12, 0.5)";
+          ctx.fill();
+
+          // Flip body gently by horizontal facing
+          ctx.scale(facingX, 1);
+
+          // Fluttering scarf tail behind explorer
+          const flutter = Math.sin(walkCycle * 1.6 + time * 4) * (2.5 + speedRatio * 5);
+          ctx.beginPath();
+          ctx.moveTo(-4, -3 + bob);
+          ctx.quadraticCurveTo(-14, -2 + flutter, -21, 5 + flutter * 0.8);
+          ctx.lineTo(-16, 8 + flutter * 0.6);
+          ctx.quadraticCurveTo(-10, 2 + bob, -2, 1 + bob);
+          ctx.closePath();
+          ctx.fillStyle = "#e86a58";
+          ctx.fill();
+
+          // Backpack
+          ctx.fillStyle = "#5c3b28";
+          ctx.beginPath();
+          ctx.roundRect(-12, -6 + bob, 9, 13, 3);
+          ctx.fill();
+          ctx.strokeStyle = "#f5b963";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          // Legs / Boots with walk swing
+          ctx.strokeStyle = "#2b1d19";
+          ctx.lineWidth = 4.5;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(-3, 7 + bob * 0.5);
+          ctx.lineTo(-4 - stride, 14);
+          ctx.moveTo(3, 7 + bob * 0.5);
+          ctx.lineTo(4 + stride, 14);
+          ctx.stroke();
+
+          // Tunic / Torso
+          ctx.fillStyle = "#3d6b66";
+          ctx.beginPath();
+          ctx.roundRect(-7, -7 + bob + breathe * 0.4, 14, 15, 5);
+          ctx.fill();
+          ctx.strokeStyle = "#f5b963";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          // Explorer scarf collar
+          ctx.fillStyle = "#e86a58";
+          ctx.beginPath();
+          ctx.roundRect(-6, -8 + bob, 12, 4, 2);
+          ctx.fill();
+
+          // Marimba mallet held in front hand
+          const malletSwing = Math.sin(walkCycle) * speedRatio * 0.35;
+          ctx.save();
+          ctx.translate(6, -1 + bob);
+          ctx.rotate(-0.4 + malletSwing);
+          ctx.strokeStyle = "#d9a066";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(13, -7);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(14, -7.5, 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = "#ffe2a8";
+          ctx.shadowColor = "#f5b963";
+          ctx.shadowBlur = 8;
+          ctx.fill();
+          ctx.restore();
+
+          // Head
+          ctx.fillStyle = "#f2cfb1";
+          ctx.beginPath();
+          ctx.arc(0, -14 + bob + breathe * 0.5, 7, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Eye
+          ctx.fillStyle = "#1b141a";
+          ctx.beginPath();
+          ctx.arc(3.2, -14 + bob + breathe * 0.5, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Explorer Hat
+          ctx.fillStyle = "#6e4730";
+          // Brim
+          ctx.beginPath();
+          ctx.ellipse(0, -18 + bob + breathe * 0.5, 11, 3.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Crown
+          ctx.beginPath();
+          ctx.roundRect(-6.5, -24 + bob + breathe * 0.5, 13, 7, 3);
+          ctx.fill();
+          // Gold hat band
+          ctx.fillStyle = "#f5b963";
+          ctx.fillRect(-6.5, -19.5 + bob + breathe * 0.5, 13, 2);
+
+          ctx.restore();
         }
 
         drawBackdrop(ctx, w, h, cx, cy, r, game) {
@@ -866,6 +1073,12 @@
           this.barGlows = new Array(CONFIG.BAR_COUNT).fill(0);
           this.centerPulse = 0;
 
+          // Playable explorer character starting below the center aperture
+          this.player = new Player(
+            this.cm.centerX,
+            this.cm.centerY + this.cm.ringRadius * 0.52
+          );
+
           // UI references
           this.hudScore = document.getElementById("hud-score");
           this.hudCombo = document.getElementById("hud-combo");
@@ -935,6 +1148,10 @@
           this.particles = [];
           this.barGlows.fill(0);
           this.centerPulse = 0.5;
+          this.player.reset(
+            this.cm.centerX,
+            this.cm.centerY + this.cm.ringRadius * 0.52
+          );
 
           this.menuOverlay.classList.add("hidden");
           this.gameoverOverlay.classList.add("hidden");
@@ -1037,6 +1254,9 @@
               this.particles.splice(i, 1);
             }
           }
+
+          // Update playable explorer character with physics & screen bounds
+          this.player.update(dt, this.input.keys, this.cm.width, this.cm.height);
 
           // Keyboard rotation updates target angle
           if (this.input.keys.left) {
