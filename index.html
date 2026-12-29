@@ -2250,15 +2250,20 @@
         togglePause() {
           if (this.state === GAME_STATE.PLAYING) {
             this.state = GAME_STATE.PAUSED;
+            if (this.input) this.input.keys = { up: false, down: false, left: false, right: false };
+            if (this.irisKeys) this.irisKeys = { open: false, close: false, rotLeft: false, rotRight: false };
             if (this.pauseOverlay) this.pauseOverlay.classList.remove("hidden");
           } else if (this.state === GAME_STATE.PAUSED) {
             this.state = GAME_STATE.PLAYING;
+            this.lastTime = performance.now();
             if (this.pauseOverlay) this.pauseOverlay.classList.add("hidden");
           }
         }
 
         returnToMenu() {
           this.state = GAME_STATE.MENU;
+          if (this.input) this.input.keys = { up: false, down: false, left: false, right: false };
+          if (this.irisKeys) this.irisKeys = { open: false, close: false, rotLeft: false, rotRight: false };
           this.menuOverlay.classList.remove("hidden");
           this.gameoverOverlay.classList.add("hidden");
           if (this.victoryOverlay) this.victoryOverlay.classList.add("hidden");
@@ -2851,7 +2856,7 @@
         }
 
         loop(now) {
-          const dt = Math.min(CONFIG.MAX_DT, (now - this.lastTime) / 1000);
+          const dt = Math.max(0, Math.min(CONFIG.MAX_DT, (now - this.lastTime) / 1000));
           this.lastTime = now;
 
           this.update(dt);
