@@ -2194,6 +2194,8 @@
           if (isLevel1) {
             this.score = 0;
             this.combo = 1;
+            this.captureStreak = 0;
+            this.perfectHits = 0;
           }
           this.level = levelNum;
           this.captures = 0;
@@ -2239,6 +2241,9 @@
 
         winLevel() {
           this.state = GAME_STATE.WIN;
+          const timeBonus = Math.ceil(this.lightRemaining) * 15;
+          const accuracyBonus = (this.perfectHits || 0) * 20;
+          this.score += timeBonus + accuracyBonus;
           if (this.score > this.bestScore) {
             this.bestScore = this.score;
             this.saveBestScore(this.bestScore);
@@ -2248,9 +2253,9 @@
           const subEl = this.victoryOverlay ? this.victoryOverlay.querySelector("p") : null;
           const btnEl = document.getElementById("continueBtn");
           if (titleEl) titleEl.textContent = isFinal ? "Amphitheater Mastered!" : "Level 1 Clear!";
-          if (subEl) subEl.textContent = isFinal
-            ? "All Level 2 targets captured before the lights faded!"
-            : "First Resonance mastered. Ready for Level 2?";
+          if (subEl) {
+            subEl.textContent = `Time Bonus +${timeBonus}  •  Accuracy Bonus +${accuracyBonus}  •  Streak x${this.captureStreak || 0}`;
+          }
           if (btnEl) btnEl.textContent = isFinal ? "Play Again" : "Continue to Level 2";
 
           document.getElementById("win-score").textContent = String(this.score);
@@ -2360,6 +2365,7 @@
               label = "PERFECT!";
               points = 25 * this.combo;
               this.combo = Math.min(12, this.combo + 1);
+              this.perfectHits = (this.perfectHits || 0) + 1;
               focusDelta = 0.08;
               popColor = "#ffe2a8";
               this.noiseLevel = Math.max(0.08, this.noiseLevel - 0.12);
@@ -2655,8 +2661,10 @@
                 const tx = this.cm.centerX;
                 const ty = this.cm.centerY - this.cm.ringRadius * 0.50;
                 this.captures += 1;
+                this.captureStreak = (this.captureStreak || 0) + 1;
+                const streakBonus = this.captureStreak >= 2 ? this.captureStreak * 25 : 0;
                 this.noiseLevel = 1.0;
-                this.score += 100 * this.combo;
+                this.score += 100 * this.combo + streakBonus;
                 this.combo = Math.min(12, this.combo + 1);
                 this.lightRemaining = Math.min(CONFIG.LIGHT_DURATION, this.lightRemaining + 6);
                 this.centerPulse = 1;
