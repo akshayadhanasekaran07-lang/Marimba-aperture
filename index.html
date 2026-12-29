@@ -212,7 +212,7 @@
       margin-bottom: 28px;
     }
 
-    #audio-toggle {
+    #muteBtn {
       position: absolute;
       bottom: 18px;
       right: 22px;
@@ -228,7 +228,7 @@
       transition: background 0.15s ease;
     }
 
-    #audio-toggle:hover {
+    #muteBtn:hover {
       background: rgba(255, 255, 255, 0.14);
     }
 
@@ -357,7 +357,7 @@
         </div>
         <button id="strike-nodes-btn" class="strike-btn" type="button">Pulse</button>
       </div>
-      <button id="audio-toggle" type="button">Sound: ON</button>
+      <button id="muteBtn" type="button">Sound: ON</button>
     </div>
 
     <!-- Start Menu Overlay -->
@@ -518,6 +518,17 @@
           overGain.connect(this.ctx.destination);
           overtone.start(now);
           overtone.stop(now + 0.1);
+        }
+
+        playCaptureChime() {
+          if (!this.enabled || !this.ctx) return;
+          try {
+            [0, 2, 4, 5].forEach((idx, i) => {
+              setTimeout(() => this.playNote(idx, 0.65), i * 65);
+            });
+          } catch {
+            // Safe against autoplay / context state errors
+          }
         }
 
         playMiss() {
@@ -1988,7 +1999,7 @@
           this.endSubtitle = document.getElementById("end-subtitle");
           this.finalScore = document.getElementById("final-score");
           this.finalBest = document.getElementById("final-best");
-          this.audioToggle = document.getElementById("audio-toggle");
+          this.audioToggle = document.getElementById("muteBtn");
 
           this.input = new InputHandler(this.cm, (angle) => {
             this.targetAngle = angle;
@@ -2671,6 +2682,7 @@
                 this.flashAlpha = 0.85; // crisp camera flash
                 this.captureCooldown = 0.65; // short interaction cooldown
                 this.apertureNetwork.strikeBoth(this.audio);
+                this.audio.playCaptureChime();
                 this.spawnBurst(tx, ty, "#ffe2a8", 24);
                 this.spawnBurst(tx, ty, "#ffffff", 12);
                 this.spawnShockwave(tx, ty, "#ffe2a8", 130);
