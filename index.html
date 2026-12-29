@@ -290,6 +290,38 @@
     .strike-btn:hover {
       background: rgba(245, 185, 99, 0.30);
     }
+
+    @media (max-width: 720px) {
+      #hud {
+        padding: 12px 14px;
+      }
+      .stat-value {
+        font-size: 20px;
+      }
+      .stat-value.small {
+        font-size: 13px;
+      }
+      #focus-controls {
+        left: 12px;
+        right: 12px;
+        bottom: 56px;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 7px 10px;
+      }
+      .focus-slider-group {
+        min-width: 78px;
+        flex: 1;
+      }
+      #muteBtn {
+        bottom: 12px;
+        right: 12px;
+      }
+      #pauseBtn {
+        bottom: 12px !important;
+        right: 104px !important;
+      }
+    }
   </style>
 </head>
 <body>
