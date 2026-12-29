@@ -758,10 +758,25 @@
         getAlignment(network) {
           const errA = Math.abs(network.nodes[0].focus - this.reqA);
           const errB = Math.abs(network.nodes[1].focus - this.reqB);
+          const maxErr = Math.max(errA, errB);
           const matchA = errA <= this.tolerance;
           const matchB = errB <= this.tolerance;
           const closeness = Math.max(0, 1 - (errA + errB) / 0.8);
-          return { matchA, matchB, closeness, bothMatched: matchA && matchB };
+
+          let focusState = "BLURRY";
+          let blurPx = 7;
+          let canCapture = false;
+
+          if (matchA && matchB) {
+            focusState = "PERFECTLY SHARP";
+            blurPx = 0;
+            canCapture = true;
+          } else if (maxErr <= 0.24) {
+            focusState = "NEARLY SHARP";
+            blurPx = 2.5;
+          }
+
+          return { matchA, matchB, closeness, bothMatched: canCapture, focusState, blurPx, canCapture };
         }
       }
 
@@ -1289,7 +1304,7 @@
 
         drawSilhouetteTarget(ctx, target, network, cx, cy, r, time) {
           if (!target || !network) return;
-          const { matchA, matchB, closeness, bothMatched } = target.getAlignment(network);
+          const { matchA, matchB, closeness, bothMatched, focusState, blurPx } = target.getAlignment(network);
           const tx = cx;
           const ty = cy - r * 0.50;
           const size = Math.max(22, r * 0.14);
@@ -1298,12 +1313,19 @@
           ctx.translate(tx, ty);
           ctx.globalAlpha = Math.min(1, target.appear);
 
+          // Live focus state badge above silhouette
+          const stateColor = bothMatched ? "#9be5aa" : focusState === "NEARLY SHARP" ? "#f5b963" : "#e86a58";
+          ctx.font = "800 9px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = stateColor;
+          ctx.fillText(focusState, 0, -(size + 20));
+
           // Alignment halo ring
           ctx.beginPath();
           ctx.arc(0, 0, size + 10, 0, Math.PI * 2);
           ctx.fillStyle = "rgba(18, 12, 22, 0.72)";
           ctx.fill();
-          ctx.strokeStyle = bothMatched ? "#ffe2a8" : `rgba(245, 185, 99, ${0.22 + closeness * 0.45})`;
+          ctx.strokeStyle = bothMatched ? "#9be5aa" : `rgba(245, 185, 99, ${0.22 + closeness * 0.45})`;
           ctx.lineWidth = 2;
           ctx.stroke();
 
@@ -1319,9 +1341,12 @@
             ctx.shadowBlur = 0;
           }
 
-          // Silhouette shape (brightens into gold as aligned)
+          // Silhouette shape (blurred when out of focus, crisp gold when perfectly sharp)
           const pulse = bothMatched ? 1 + Math.sin(time * 12) * 0.06 : 1;
           ctx.save();
+          if ("filter" in ctx) {
+            ctx.filter = blurPx > 0 ? `blur(${blurPx}px)` : "none";
+          }
           ctx.scale(pulse, pulse);
           ctx.fillStyle = bothMatched ? "#ffe2a8" : "#120d16";
           ctx.strokeStyle = bothMatched ? "#f5b963" : "rgba(245, 185, 99, 0.65)";
