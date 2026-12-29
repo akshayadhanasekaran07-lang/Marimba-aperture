@@ -1023,7 +1023,7 @@
           this.drawNotes(ctx, centerX, centerY, ringRadius, game);
           this.drawDampeners(ctx, game.dampeners, game.ambientTime);
           this.drawSentries(ctx, game.sentries, game.ambientTime);
-          this.drawExplorer(ctx, game.player, game.ambientTime);
+          this.drawExplorer(ctx, game.player, game.ambientTime, game.dampenerHitCooldown);
           this.drawShockwaves(ctx, game);
           this.drawParticles(ctx, game);
           this.drawPopups(ctx, game);
@@ -1235,7 +1235,7 @@
           }
         }
 
-        drawExplorer(ctx, player, time) {
+        drawExplorer(ctx, player, time, hitCooldown = 0) {
           if (!player) return;
           const { x, y, walkCycle, speedRatio, facingX } = player;
           const bob = Math.sin(walkCycle * 2) * (1.2 + speedRatio * 3.0);
@@ -1243,6 +1243,10 @@
           const breathe = Math.sin(time * 3.2) * (1 - speedRatio) * 1.2;
 
           ctx.save();
+          // Brief invulnerability safe-window blink after a fair penalty
+          if (hitCooldown > 0) {
+            ctx.globalAlpha = Math.sin(time * 28) > 0 ? 0.55 : 0.95;
+          }
           ctx.translate(x, y);
 
           // Ground shadow
@@ -2551,6 +2555,28 @@
 
           // Update playable explorer character with physics & screen bounds
           this.player.update(dt, this.input.keys, this.cm.width, this.cm.height);
+
+          // Resolve smooth collision between explorer and both aperture nodes
+          if (this.apertureNetwork) {
+            for (const node of this.apertureNetwork.nodes) {
+              const dx = this.player.x - node.x;
+              const dy = this.player.y - node.y;
+              const dist = Math.hypot(dx, dy);
+              const minDist = node.radius + CONFIG.PLAYER_RADIUS + 4;
+              if (dist > 0 && dist < minDist) {
+                const nx = dx / dist;
+                const ny = dy / dist;
+                this.player.x = node.x + nx * minDist;
+                this.player.y = node.y + ny * minDist;
+                // Gentle tangent slide (cancel inward velocity only)
+                const vn = this.player.vx * nx + this.player.vy * ny;
+                if (vn < 0) {
+                  this.player.vx -= vn * nx;
+                  this.player.vy -= vn * ny;
+                }
+              }
+            }
+          }
 
           // Apply held keyboard iris controls smoothly
           if (this.irisKeys) {
