@@ -765,9 +765,40 @@
           this.drawApertureArc(ctx, centerX, centerY, ringRadius, game);
           this.drawNotes(ctx, centerX, centerY, ringRadius, game);
           this.drawExplorer(ctx, game.player, game.ambientTime);
+          this.drawShockwaves(ctx, game);
           this.drawParticles(ctx, game);
+          this.drawPopups(ctx, game);
           this.drawAtmosphericMotes(ctx, game);
           this.drawCenterCore(ctx, centerX, centerY, ringRadius, game);
+        }
+
+        drawShockwaves(ctx, game) {
+          for (const sw of game.shockwaves) {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, sw.life);
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+            ctx.strokeStyle = sw.color;
+            ctx.lineWidth = 3 * sw.life + 1;
+            ctx.shadowColor = sw.color;
+            ctx.shadowBlur = 14 * sw.life;
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        drawPopups(ctx, game) {
+          ctx.save();
+          ctx.textAlign = "center";
+          for (const pop of game.popups) {
+            ctx.globalAlpha = Math.max(0, pop.life);
+            ctx.font = `800 ${pop.size}px system-ui, sans-serif`;
+            ctx.fillStyle = pop.color;
+            ctx.shadowColor = pop.color;
+            ctx.shadowBlur = 12 * pop.life;
+            ctx.fillText(pop.text, pop.x, pop.y);
+          }
+          ctx.restore();
         }
 
         drawExplorer(ctx, player, time) {
@@ -1376,6 +1407,8 @@
           this.targetAngle = this.apertureAngle;
           this.notes = [];
           this.particles = [];
+          this.shockwaves = [];
+          this.popups = [];
           this.barGlows = new Array(CONFIG.BAR_COUNT).fill(0);
           this.centerPulse = 0;
 
@@ -1519,18 +1552,25 @@
           }, { passive: false });
 
           // Keyboard iris controls:
+          // - Space : interactive mallet pitch strike with timing feedback
           // - O / ] : open iris blades smoothly
           // - C / [ : close iris blades smoothly
           // - Q / E : rotate shutter blades CCW / CW
           // - 1 / 2 : strike Node A / Node B
           this.irisKeys = { open: false, close: false, rotLeft: false, rotRight: false };
           window.addEventListener("keydown", (e) => {
-            if (e.key === "1") {
+            if (e.key === " ") {
+              e.preventDefault();
+              this.audio.unlock();
+              this.performMalletStrike();
+            } else if (e.key === "1") {
               this.audio.unlock();
               this.apertureNetwork.strikeNode(0, this.audio);
+              this.spawnShockwave(this.apertureNetwork.nodes[0].x, this.apertureNetwork.nodes[0].y, "#f5b963", 80);
             } else if (e.key === "2") {
               this.audio.unlock();
               this.apertureNetwork.strikeNode(1, this.audio);
+              this.spawnShockwave(this.apertureNetwork.nodes[1].x, this.apertureNetwork.nodes[1].y, "#5fa8d3", 80);
             } else if (e.key === "o" || e.key === "O" || e.key === "]") {
               this.irisKeys.open = true;
             } else if (e.key === "c" || e.key === "C" || e.key === "[") {
@@ -1589,6 +1629,8 @@
           this.spawnTimer = 0.5;
           this.notes = [];
           this.particles = [];
+          this.shockwaves = [];
+          this.popups = [];
           this.barGlows.fill(0);
           this.centerPulse = 0.5;
           this.player.reset(
@@ -1639,6 +1681,97 @@
               life: 1,
               color
             });
+          }
+        }
+
+        spawnShockwave(x, y, color, maxRadius = 90) {
+          this.shockwaves.push({
+            x,
+            y,
+            radius: 14,
+            maxRadius,
+            color,
+            life: 1
+          });
+        }
+
+        spawnPopup(x, y, text, color, size = 16) {
+          this.popups.push({
+            x,
+            y,
+            text,
+            color,
+            size,
+            life: 1
+          });
+        }
+
+        performMalletStrike() {
+          const { centerX, centerY, ringRadius } = this.cm;
+
+          // Find closest note to the marimba ring during active play
+          let bestIdx = -1;
+          let bestDist = Infinity;
+          if (this.state === GAME_STATE.PLAYING) {
+            for (let i = 0; i < this.notes.length; i++) {
+              const dist = Math.abs(1.0 - this.notes[i].progress);
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestIdx = i;
+              }
+            }
+          }
+
+          if (bestIdx !== -1 && bestDist <= 0.42) {
+            const note = this.notes[bestIdx];
+            const hitX = centerX + Math.cos(note.angle) * ringRadius;
+            const hitY = centerY + Math.sin(note.angle) * ringRadius;
+            const color = CONFIG.BAR_COLORS[note.barIndex];
+
+            let label = note.progress < 1.0 ? "EARLY" : "LATE";
+            let points = 5;
+            let focusDelta = -0.04;
+            let popColor = "#d9c2a3";
+
+            if (bestDist <= 0.14) {
+              label = "PERFECT!";
+              points = 25 * this.combo;
+              this.combo = Math.min(12, this.combo + 1);
+              focusDelta = 0.08;
+              popColor = "#ffe2a8";
+            } else if (bestDist <= 0.28) {
+              label = "GOOD";
+              points = 12 * this.combo;
+              this.combo = Math.min(12, this.combo + 1);
+              focusDelta = 0.04;
+              popColor = "#f5b963";
+            }
+
+            this.score += points;
+            this.barGlows[note.barIndex] = 1;
+            this.centerPulse = 1;
+            this.audio.playNote(note.barIndex, 1);
+            this.spawnBurst(hitX, hitY, color, 18);
+            this.spawnShockwave(hitX, hitY, popColor, 95);
+            this.spawnPopup(hitX, hitY - 14, label, popColor, bestDist <= 0.14 ? 19 : 15);
+
+            // Synchronized aperture pitch adjustment
+            this.apertureNetwork.adjustBoth(focusDelta);
+            this.apertureNetwork.rotateBoth(note.barIndex % 2 === 0 ? 0.22 : -0.22);
+            this.apertureNetwork.strikeBoth(null);
+            if (this.syncFocusSliders) this.syncFocusSliders();
+
+            this.notes.splice(bestIdx, 1);
+            this.updateHUD();
+          } else {
+            // Free resonant mallet strike at the aperture network's current pitch
+            this.centerPulse = 0.65;
+            this.apertureNetwork.strikeBoth(this.audio);
+            this.apertureNetwork.rotateBoth(0.16);
+            this.spawnShockwave(centerX, centerY, "#f5b963", ringRadius * 0.65);
+            const pitchA = this.apertureNetwork.nodes[0].getPitchLabel();
+            const pitchB = this.apertureNetwork.nodes[1].getPitchLabel();
+            this.spawnPopup(centerX, centerY - 26, `${pitchA} • ${pitchB}`, "#ffe2a8", 14);
           }
         }
 
@@ -1696,6 +1829,22 @@
             if (p.life <= 0) {
               this.particles.splice(i, 1);
             }
+          }
+
+          // Update shockwaves
+          for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+            const sw = this.shockwaves[i];
+            sw.radius += (sw.maxRadius - sw.radius) * Math.min(1, dt * 8.5);
+            sw.life -= dt * 2.1;
+            if (sw.life <= 0) this.shockwaves.splice(i, 1);
+          }
+
+          // Update floating timing popups
+          for (let i = this.popups.length - 1; i >= 0; i--) {
+            const pop = this.popups[i];
+            pop.y -= 36 * dt;
+            pop.life -= dt * 1.4;
+            if (pop.life <= 0) this.popups.splice(i, 1);
           }
 
           // Update playable explorer character with physics & screen bounds
