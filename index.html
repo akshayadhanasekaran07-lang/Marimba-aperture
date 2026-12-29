@@ -370,9 +370,10 @@
       <p class="controls-hint">Move pointer / Touch &bull; A / D or &larr; / &rarr; keys</p>
     </div>
 
-    <!-- Game Over Overlay -->
+    <!-- Game Over / Win Overlay -->
     <div class="overlay hidden" id="gameover-overlay">
-      <h2 class="title" style="font-size: clamp(28px, 5vw, 44px);">Silence Falls</h2>
+      <h2 class="title" id="end-title" style="font-size: clamp(28px, 5vw, 44px);">Silence Falls</h2>
+      <p class="subtitle" id="end-subtitle" style="margin-bottom: 18px;"></p>
       <div class="score-summary">
         <div class="stat-group">
           <span class="stat-label">Score</span>
@@ -429,6 +430,7 @@
       const GAME_STATE = {
         MENU: "MENU",
         PLAYING: "PLAYING",
+        WIN: "WIN",
         GAME_OVER: "GAME_OVER"
       };
 
@@ -809,17 +811,25 @@
       const SILHOUETTE_SHAPES = ["bell", "diamond", "crescent", "arch"];
 
       class SilhouetteTarget {
-        constructor(level = 1) {
+        constructor(level = 1, stepIndex = 0) {
           const isLevel1 = level === 1;
-          const pool = isLevel1 ? CONFIG.LEVEL_1.shapes : SILHOUETTE_SHAPES;
-          this.shape = pool[Math.floor(Math.random() * pool.length)];
-          // Level 1 uses simpler, well-spaced focus requirements
-          this.reqA = isLevel1
-            ? [0.40, 0.60, 0.75][Math.floor(Math.random() * 3)]
-            : 0.25 + Math.floor(Math.random() * 14) * 0.05;
-          this.reqB = isLevel1
-            ? [0.45, 0.65, 0.80][Math.floor(Math.random() * 3)]
-            : 0.25 + Math.floor(Math.random() * 14) * 0.05;
+          // Progressive Level 1 targets teach dual-node focus step by step
+          const level1Sequence = [
+            { shape: "diamond", reqA: 0.50, reqB: 0.50 },
+            { shape: "bell", reqA: 0.35, reqB: 0.75 },
+            { shape: "diamond", reqA: 0.80, reqB: 0.30 }
+          ];
+          if (isLevel1 && stepIndex < level1Sequence.length) {
+            const cfg = level1Sequence[stepIndex];
+            this.shape = cfg.shape;
+            this.reqA = cfg.reqA;
+            this.reqB = cfg.reqB;
+          } else {
+            const pool = isLevel1 ? CONFIG.LEVEL_1.shapes : SILHOUETTE_SHAPES;
+            this.shape = pool[Math.floor(Math.random() * pool.length)];
+            this.reqA = 0.25 + Math.floor(Math.random() * 14) * 0.05;
+            this.reqB = 0.25 + Math.floor(Math.random() * 14) * 0.05;
+          }
           this.tolerance = isLevel1 ? CONFIG.LEVEL_1.tolerance : 0.12;
           this.lockProgress = 0; // 0 -> 1 when both nodes match
           this.appear = 0;
@@ -882,7 +892,38 @@
           this.drawAtmosphericMotes(ctx, game);
           this.drawCenterCore(ctx, centerX, centerY, ringRadius, game);
           this.drawLightFadeOverlay(ctx, width, height, game);
+          this.drawTutorialHint(ctx, width, height, game);
           this.drawCameraFlash(ctx, width, height, game);
+        }
+
+        drawTutorialHint(ctx, w, h, game) {
+          if (game.state !== GAME_STATE.PLAYING || game.level !== 1) return;
+          let hint = "O / C or Scroll: Open/Close Iris  •  Q / E: Rotate  •  Space: Mallet Strike";
+          if (game.silhouetteTarget) {
+            const { focusState, canCapture } = game.silhouetteTarget.getAlignment(game.apertureNetwork);
+            if (canCapture) {
+              hint = "PERFECTLY SHARP — Hold steady to capture silhouette!";
+            } else if (focusState === "NEARLY SHARP") {
+              hint = "Almost there! Fine-tune Node A & B sliders to lock in.";
+            }
+          }
+
+          ctx.save();
+          ctx.font = "600 12px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          const y = h - 78;
+          const textW = ctx.measureText(hint).width + 28;
+          ctx.fillStyle = "rgba(18, 12, 22, 0.72)";
+          ctx.strokeStyle = "rgba(245, 185, 99, 0.35)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(w * 0.5 - textW * 0.5, y - 16, textW, 26, 999);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffe2a8";
+          ctx.fillText(hint, w * 0.5, y + 1);
+          ctx.restore();
         }
 
         drawCameraFlash(ctx, w, h, game) {
@@ -1667,6 +1708,8 @@
           this.hudLives = document.getElementById("hud-lives");
           this.menuOverlay = document.getElementById("menu-overlay");
           this.gameoverOverlay = document.getElementById("gameover-overlay");
+          this.endTitle = document.getElementById("end-title");
+          this.endSubtitle = document.getElementById("end-subtitle");
           this.finalScore = document.getElementById("final-score");
           this.finalBest = document.getElementById("final-best");
           this.audioToggle = document.getElementById("audio-toggle");
@@ -1879,7 +1922,7 @@
           this.particles = [];
           this.shockwaves = [];
           this.popups = [];
-          this.silhouetteTarget = new SilhouetteTarget(1);
+          this.silhouetteTarget = new SilhouetteTarget(1, 0);
           this.barGlows.fill(0);
           this.centerPulse = 0.5;
           this.player.reset(
@@ -1892,12 +1935,29 @@
           this.updateHUD();
         }
 
+        winLevel() {
+          this.state = GAME_STATE.WIN;
+          if (this.score > this.bestScore) {
+            this.bestScore = this.score;
+            this.saveBestScore(this.bestScore);
+          }
+          if (this.endTitle) this.endTitle.textContent = "Level 1 Clear!";
+          if (this.endSubtitle) {
+            this.endSubtitle.textContent = `All ${this.levelTarget} silhouettes captured with ${Math.ceil(this.lightRemaining)}s of stage light remaining.`;
+          }
+          this.finalScore.textContent = String(this.score);
+          this.finalBest.textContent = String(this.bestScore);
+          this.gameoverOverlay.classList.remove("hidden");
+        }
+
         endGame() {
           this.state = GAME_STATE.GAME_OVER;
           if (this.score > this.bestScore) {
             this.bestScore = this.score;
             this.saveBestScore(this.bestScore);
           }
+          if (this.endTitle) this.endTitle.textContent = "Silence Falls";
+          if (this.endSubtitle) this.endSubtitle.textContent = "The amphitheater lights faded out.";
           this.finalScore.textContent = String(this.score);
           this.finalBest.textContent = String(this.bestScore);
           this.gameoverOverlay.classList.remove("hidden");
@@ -2166,7 +2226,7 @@
           if (this.captureCooldown > 0) {
             this.captureCooldown = Math.max(0, this.captureCooldown - dt);
             if (this.captureCooldown === 0 && !this.silhouetteTarget) {
-              this.silhouetteTarget = new SilhouetteTarget(this.level);
+              this.silhouetteTarget = new SilhouetteTarget(this.level, this.captures);
             }
           } else if (this.silhouetteTarget) {
             this.silhouetteTarget.appear = Math.min(1, this.silhouetteTarget.appear + dt * 2.5);
@@ -2177,11 +2237,6 @@
                 const tx = this.cm.centerX;
                 const ty = this.cm.centerY - this.cm.ringRadius * 0.50;
                 this.captures += 1;
-                if (this.captures >= this.levelTarget) {
-                  this.level += 1;
-                  this.levelTarget += 3;
-                  this.spawnPopup(tx, ty - 52, `LEVEL ${this.level}!`, "#9be5aa", 17);
-                }
                 this.noiseLevel = 1.0;
                 this.score += 100 * this.combo;
                 this.combo = Math.min(12, this.combo + 1);
@@ -2196,6 +2251,12 @@
                 this.spawnPopup(tx, ty - 28, "CAPTURED! +100", "#ffe2a8", 19);
                 this.silhouetteTarget = null; // remove captured target
                 this.updateHUD();
+
+                // Clear Level 1 win check
+                if (this.level === 1 && this.captures >= this.levelTarget) {
+                  this.winLevel();
+                  return;
+                }
               }
             } else {
               this.silhouetteTarget.lockProgress = Math.max(0, this.silhouetteTarget.lockProgress - dt * 1.4);
