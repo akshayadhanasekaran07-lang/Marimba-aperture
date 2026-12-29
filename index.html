@@ -282,6 +282,10 @@
           <span class="stat-label">Combo</span>
           <span class="stat-value accent" id="hud-combo">x1</span>
         </div>
+        <div class="stat-group" style="text-align: center;">
+          <span class="stat-label">Light</span>
+          <span class="stat-value accent" id="hud-timer">45s</span>
+        </div>
         <div class="stat-group" style="text-align: right;">
           <span class="stat-label">Resonance</span>
           <div class="lives" id="hud-lives"></div>
@@ -330,7 +334,7 @@
           <span class="stat-value accent" id="final-best">0</span>
         </div>
       </div>
-      <button class="btn" id="restart-btn" type="button">Play Again</button>
+      <button class="btn" id="restartBtn" type="button">Play Again</button>
     </div>
   </div>
 
@@ -350,6 +354,7 @@
           "#81b29a", "#5fa8d3", "#7b8cde", "#b388eb"
         ],
         MAX_LIVES: 5,
+        LIGHT_DURATION: 45,          // seconds before amphitheater lights fade out
         BASE_SPAWN_INTERVAL: 1.35,   // seconds
         MIN_SPAWN_INTERVAL: 0.42,    // seconds
         BASE_NOTE_SPEED: 0.44,       // normalized radius units / sec
@@ -811,6 +816,17 @@
           this.drawPopups(ctx, game);
           this.drawAtmosphericMotes(ctx, game);
           this.drawCenterCore(ctx, centerX, centerY, ringRadius, game);
+          this.drawLightFadeOverlay(ctx, width, height, game);
+        }
+
+        drawLightFadeOverlay(ctx, w, h, game) {
+          const ratio = Math.max(0, Math.min(1, game.lightRemaining / CONFIG.LIGHT_DURATION));
+          const darkness = (1 - ratio) * 0.72;
+          if (darkness <= 0.01) return;
+          ctx.save();
+          ctx.fillStyle = `rgba(6, 4, 10, ${darkness.toFixed(3)})`;
+          ctx.fillRect(0, 0, w, h);
+          ctx.restore();
         }
 
         drawShockwaves(ctx, game) {
@@ -1521,6 +1537,7 @@
           this.bestScore = this.loadBestScore();
           this.combo = 1;
           this.lives = CONFIG.MAX_LIVES;
+          this.lightRemaining = CONFIG.LIGHT_DURATION;
           this.elapsed = 0;
           this.ambientTime = 0;
           this.spawnTimer = 0.6;
@@ -1560,6 +1577,7 @@
           // UI references
           this.hudScore = document.getElementById("hud-score");
           this.hudCombo = document.getElementById("hud-combo");
+          this.hudTimer = document.getElementById("hud-timer");
           this.hudLives = document.getElementById("hud-lives");
           this.menuOverlay = document.getElementById("menu-overlay");
           this.gameoverOverlay = document.getElementById("gameover-overlay");
@@ -1586,7 +1604,7 @@
             this.start();
           });
 
-          document.getElementById("restart-btn").addEventListener("click", () => {
+          document.getElementById("restartBtn").addEventListener("click", () => {
             this.audio.unlock();
             this.start();
           });
@@ -1761,6 +1779,7 @@
           this.score = 0;
           this.combo = 1;
           this.lives = CONFIG.MAX_LIVES;
+          this.lightRemaining = CONFIG.LIGHT_DURATION;
           this.elapsed = 0;
           this.spawnTimer = 0.5;
           this.notes = [];
@@ -1921,6 +1940,11 @@
         updateHUD() {
           this.hudScore.textContent = String(this.score);
           this.hudCombo.textContent = `x${this.combo}`;
+          if (this.hudTimer) {
+            const secs = Math.max(0, Math.ceil(this.lightRemaining));
+            this.hudTimer.textContent = `${secs}s`;
+            this.hudTimer.style.color = secs <= 10 ? "#e86a58" : secs <= 20 ? "#f5be63" : "#f5b963";
+          }
           this.renderLives();
         }
 
@@ -2024,6 +2048,7 @@
                 const ty = this.cm.centerY - this.cm.ringRadius * 0.50;
                 this.score += 100 * this.combo;
                 this.combo = Math.min(12, this.combo + 1);
+                this.lightRemaining = Math.min(CONFIG.LIGHT_DURATION, this.lightRemaining + 6);
                 this.centerPulse = 1;
                 this.apertureNetwork.strikeBoth(this.audio);
                 this.spawnBurst(tx, ty, "#ffe2a8", 22);
@@ -2055,8 +2080,18 @@
             return;
           }
 
-          // Gameplay timing
+          // Gameplay timing & light fade countdown
           this.elapsed += dt;
+          this.lightRemaining = Math.max(0, this.lightRemaining - dt);
+          if (this.hudTimer) {
+            const secs = Math.ceil(this.lightRemaining);
+            this.hudTimer.textContent = `${secs}s`;
+            this.hudTimer.style.color = secs <= 10 ? "#e86a58" : secs <= 20 ? "#f5be63" : "#f5b963";
+          }
+          if (this.lightRemaining <= 0) {
+            this.endGame();
+            return;
+          }
           this.spawnTimer -= dt;
           if (this.spawnTimer <= 0) {
             this.spawnNote();
